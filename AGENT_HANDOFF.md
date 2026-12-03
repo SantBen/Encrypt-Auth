@@ -2,7 +2,7 @@
 
 > **Purpose**: Machine- and agent-readable status file for resuming work cleanly if network connectivity or an agent session is interrupted.
 > **Spec**: `docs/superpowers/specs/2026-12-02-pqc-keycloak-sso-design.md`
-> **Last Updated**: 2026-12-02 (All code, tests, and README completed; ready for Docker Desktop + Keycloak E2E)
+> **Last Updated**: 2026-12-03 (GitHub repo `SantBen/Encrypt-Auth` connected & pushed; Docker Desktop installer downloaded but blocked on interactive Windows UAC prompt)
 
 ---
 
@@ -10,7 +10,8 @@
 - **OS**: Windows
 - **Node.js**: `v26.13.0` (`C:\Program Files\nodejs\node.exe`)
 - **npm**: `11.20.0`
-- **Docker**: `NOT FOUND` (User will install Docker Desktop later for live Keycloak E2E test)
+- **Docker**: `NOT FOUND` (`winget install -e --id Docker.DockerDesktop` downloaded & verified installer v4.101.0, then stalled 32m+ waiting on interactive Windows UAC elevation prompt; user should install/launch Docker Desktop manually with admin rights)
+- **Git / GitHub**: `[x] Connected & Pushed` (`origin`: `https://github.com/SantBen/Encrypt-Auth.git`, branch `main`, active `gh` account: `SantBen`, `gh auth setup-git` configured, `*.pdf` & `node_modules/` excluded)
 - **npm install**: `[x] Completed` (100 packages installed locally in `node_modules/`, 0 vulnerabilities; no internet needed for `npm test` or `npm start`)
 - **Installed Package Versions**:
   - `@noble/post-quantum`: `0.5.4`
@@ -91,6 +92,6 @@
 ---
 
 ## 5. Next Resume Step
-1. Install Docker Desktop (or ensure `docker` CLI is on PATH) and pull `quay.io/keycloak/keycloak:26.0` when online.
+1. Install Docker Desktop manually (run `winget install -e --id Docker.DockerDesktop` in an interactive PowerShell / accept the Windows UAC prompt, or download from https://www.docker.com/products/docker-desktop/), launch Docker Desktop, and reboot if requested by WSL2.
 2. Run `docker compose up -d` and wait for `http://localhost:8080` to initialize realm `pqc-sso`.
-3. Run `npm start` and walk through the 7-step SSO & PQC verification checklist in `README.md`.
+3. Run `npm start` and walk through the 7-step SSO & PQC verification checklist in `README.md` (or inspect/customize Keycloak & SSO directly).
