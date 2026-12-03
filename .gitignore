@@ -1,0 +1,6 @@
+node_modules/
+*.pdf
+data/store.json
+data/*.tmp
+.env
+npm-debug.log*

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuantumVault — Service A (ML-KEM 암호화 · ML-DSA 서명)</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="service-pill">SERVICE A · PORT 3001</span>
+        <h1>QuantumVault</h1>
+        <p class="subtitle">Keycloak OIDC SSO + 격자 기반 ML-KEM-768 암호화 &amp; ML-DSA-65 전자서명</p>
+      </div>
+      <div class="header-actions">
+        <div class="user-chip" id="userChip">로그인 정보 불러오는 중...</div>
+        <a class="btn btn-sso" id="peerLink" href="http://localhost:3002">Service B (검증·복호화)로 SSO 이동 →</a>
+        <a class="btn btn-logout" href="/logout">로그아웃 (Single Logout)</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-grid">
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <span class="tag">NIST FIPS 203 &amp; 204</span>
+          <h2>내 양자내성암호(PQC) 키 번들</h2>
+        </div>
+        <button id="rotateKeyBtn" class="btn btn-outline" type="button">새 PQC 키쌍 재발급</button>
+      </div>
+      <p class="hint">최초 로그인 시 자동 생성되며, 키를 재발급해도 이전 버전 키로 서명·암호화된 문서를 계속 검증/복호화할 수 있습니다.</p>
+      <div id="keyInfo" class="key-grid">로딩 중...</div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <span class="tag">Self-Encryption &amp; Signing</span>
+          <h2>기밀 문서 암호화 및 전자서명 발급</h2>
+        </div>
+        <button id="fillSampleBtn" class="btn btn-secondary" type="button">샘플 문서 채우기</button>
+      </div>
+      <form id="docForm" class="doc-form">
+        <label>
+          <span>문서 제목</span>
+          <input id="docTitle" type="text" placeholder="예: 2026-2학기 암호와인증 PQC 기밀 보고서" required />
+        </label>
+        <label>
+          <span>원문 평문 (저장소에 절대 평문으로 저장되지 않음)</span>
+          <textarea id="docPlaintext" rows="5" placeholder="ML-KEM-768 세션 키 + AES-256-GCM으로 암호화할 내용을 입력하세요." required></textarea>
+        </label>
+        <div class="form-footer">
+          <span class="pipeline-note">파이프라인: ML-KEM-768 Encapsulate → AES-256-GCM Encrypt → SHA-256 Digest → ML-DSA-65 Sign</span>
+          <button id="submitDocBtn" class="btn btn-primary" type="submit">암호화 및 전자서명 저장</button>
+        </div>
+      </form>
+      <div id="formStatus" class="status-banner hidden"></div>
+    </section>
+
+    <section class="card full-span">
+      <div class="card-header">
+        <div>
+          <span class="tag">Shared Vault (data/store.json)</span>
+          <h2>발급된 암호화 · 서명 문서 패키지 목록</h2>
+        </div>
+        <button id="refreshDocsBtn" class="btn btn-outline" type="button">목록 새로고침</button>
+      </div>
+      <div id="docList" class="doc-list">불러오는 중...</div>
+    </section>
+
+    <section class="card full-span">
+      <div class="card-header">
+        <div>
+          <span class="tag">OIDC Authorization Code + PKCE S256</span>
+          <h2>OIDC 토큰 인스펙터 (ID Token / Access Token)</h2>
+        </div>
+        <span class="client-badge" id="clientBadge">client_id: service-a-vault</span>
+      </div>
+      <div id="claimsSummary" class="claims-grid"></div>
+      <div class="token-columns">
+        <div class="token-box">
+          <h3>ID Token (Header · Payload)</h3>
+          <pre id="idTokenPre">로딩 중...</pre>
+        </div>
+        <div class="token-box">
+          <h3>Access Token (Header · Payload)</h3>
+          <pre id="accessTokenPre">로딩 중...</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

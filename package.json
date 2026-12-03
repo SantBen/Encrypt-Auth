@@ -1,0 +1,19 @@
+{
+  "name": "pqc-keycloak-sso",
+  "version": "1.0.0",
+  "description": "Lattice-based Post-Quantum Cryptography (ML-KEM-768 & ML-DSA-65) Web Services A & B with Keycloak OIDC SSO",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "concurrently -n A,B -c blue,green \"node service-a/server.js\" \"node service-b/server.js\"",
+    "start:a": "node service-a/server.js",
+    "start:b": "node service-b/server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "^0.5.4",
+    "concurrently": "^9.1.2",
+    "express": "^4.21.2",
+    "express-session": "^1.18.1"
+  }
+}

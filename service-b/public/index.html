@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuantumVerify — Service B (ML-DSA 검증 · 위변조 탐지 · ML-KEM 복호화 · 벤치마크)</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="service-pill">SERVICE B · PORT 3002</span>
+        <h1>QuantumVerify</h1>
+        <p class="subtitle">Keycloak SSO 자동 인증 + ML-DSA-65 서명 검증 · 위변조 탐지 · ML-KEM-768 복호화 · 벤치마크</p>
+      </div>
+      <div class="header-actions">
+        <div class="user-chip" id="userChip">로그인 정보 불러오는 중...</div>
+        <a class="btn btn-sso" id="peerLink" href="http://localhost:3001">← Service A (보관함)로 SSO 이동</a>
+        <a class="btn btn-logout" href="/logout">로그아웃 (Single Logout)</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-stack">
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <span class="tag">Public Verifiability &amp; Owner-Only Confidentiality</span>
+          <h2>서명 검증 · 1글자 위변조 시뮬레이션 · ML-KEM 복호화</h2>
+        </div>
+        <button id="refreshDocsBtn" class="btn btn-outline" type="button">문서 목록 새로고침</button>
+      </div>
+      <p class="hint">모든 로그인 사용자는 작성자의 ML-DSA-65 공개키로 무결성을 검증할 수 있으며, 원문 복호화는 작성자 본인에게만 허용됩니다.</p>
+      <div id="docList" class="doc-grid">불러오는 중...</div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <span class="tag">Classical vs. Lattice PQC Benchmark</span>
+          <h2>실시간 암호 알고리즘 성능 · 키 크기 비교 (RSA-2048 / ECDSA P-256 vs ML-KEM-768 / ML-DSA-65)</h2>
+        </div>
+        <button id="runBenchmarkBtn" class="btn btn-primary" type="button">실시간 벤치마크 실행</button>
+      </div>
+      <p class="hint">동일한 Node.js 런타임에서 키 생성·암호화/서명·복호화/검증 시간(ms)과 키·출력물 크기(bytes)를 직접 측정합니다.</p>
+      <div id="benchmarkContainer">
+        <div class="empty-box">상단의 <strong>실시간 벤치마크 실행</strong> 버튼을 눌러 측정 결과를 확인하세요.</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <span class="tag">OIDC Authorization Code + PKCE S256</span>
+          <h2>OIDC 토큰 인스펙터 (ID Token / Access Token)</h2>
+        </div>
+        <span class="client-badge" id="clientBadge">client_id: service-b-verify</span>
+      </div>
+      <div id="claimsSummary" class="claims-grid"></div>
+      <div class="token-columns">
+        <div class="token-box">
+          <h3>ID Token (Header · Payload)</h3>
+          <pre id="idTokenPre">로딩 중...</pre>
+        </div>
+        <div class="token-box">
+          <h3>Access Token (Header · Payload)</h3>
+          <pre id="accessTokenPre">로딩 중...</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

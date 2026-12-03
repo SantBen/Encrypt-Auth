@@ -1,0 +1,134 @@
+{
+  "realm": "pqc-sso",
+  "displayName": "PQC-SSO (Incheon National Univ.)",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": false,
+  "accessTokenLifespan": 1800,
+  "ssoSessionIdleTimeout": 3600,
+  "ssoSessionMaxLifespan": 36000,
+  "roles": {
+    "realm": [
+      {
+        "name": "user",
+        "description": "Standard student/user role for PQC-SSO services"
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-pqc-sso",
+    "composite": true,
+    "composites": {
+      "realm": [
+        "user"
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "service-a-vault",
+      "name": "Service A - QuantumVault",
+      "description": "ML-KEM-768 + AES-256-GCM encryption & ML-DSA-65 signing service",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "service-a-secret-2026",
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:3001/callback"
+      ],
+      "webOrigins": [
+        "http://localhost:3001"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3001/*"
+      },
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "email"
+      ]
+    },
+    {
+      "clientId": "service-b-verify",
+      "name": "Service B - QuantumVerify",
+      "description": "ML-DSA-65 signature verification, tampering detection, ML-KEM-768 decryption & benchmark service",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "service-b-secret-2026",
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:3002/callback"
+      ],
+      "webOrigins": [
+        "http://localhost:3002"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3002/*"
+      },
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "email"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "student1",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "인천",
+      "lastName": "김",
+      "email": "student1@inu.ac.kr",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pass1234",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "user"
+      ]
+    },
+    {
+      "username": "student2",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "보안",
+      "lastName": "박",
+      "email": "student2@inu.ac.kr",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pass1234",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "user"
+      ]
+    }
+  ]
+}
