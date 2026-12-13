@@ -1,133 +1,91 @@
 {
-  "realm": "pqc-sso",
-  "displayName": "PQC-SSO (Incheon National Univ.)",
+  "realm": "secret-sso",
   "enabled": true,
-  "sslRequired": "external",
-  "registrationAllowed": false,
+  "displayName": "SecretVault & DeployBoard SSO",
   "loginWithEmailAllowed": true,
+  "registrationAllowed": false,
   "duplicateEmailsAllowed": false,
   "resetPasswordAllowed": false,
-  "editUsernameAllowed": false,
-  "bruteForceProtected": false,
   "accessTokenLifespan": 1800,
-  "ssoSessionIdleTimeout": 3600,
+  "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 36000,
-  "roles": {
-    "realm": [
-      {
-        "name": "user",
-        "description": "Standard student/user role for PQC-SSO services"
-      }
-    ]
-  },
-  "defaultRole": {
-    "name": "default-roles-pqc-sso",
-    "composite": true,
-    "composites": {
-      "realm": [
-        "user"
-      ]
-    }
-  },
   "clients": [
     {
-      "clientId": "service-a-vault",
-      "name": "Service A - QuantumVault",
-      "description": "ML-KEM-768 + AES-256-GCM encryption & ML-DSA-65 signing service",
+      "clientId": "secret-vault",
+      "name": "SecretVault (Service A)",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
-      "secret": "service-a-secret-2026",
-      "clientAuthenticatorType": "client-secret",
+      "secret": "secret-vault-client-secret",
       "standardFlowEnabled": true,
-      "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
+      "rootUrl": "http://localhost:3001",
+      "baseUrl": "http://localhost:3001",
       "redirectUris": [
-        "http://localhost:3001/callback"
+        "http://localhost:3001/*"
       ],
       "webOrigins": [
         "http://localhost:3001"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:3001/*"
-      },
-      "defaultClientScopes": [
-        "web-origins",
-        "acr",
-        "profile",
-        "roles",
-        "email"
-      ]
+        "post.logout.redirect.uris": "http://localhost:3001/logged-out"
+      }
     },
     {
-      "clientId": "service-b-verify",
-      "name": "Service B - QuantumVerify",
-      "description": "ML-DSA-65 signature verification, tampering detection, ML-KEM-768 decryption & benchmark service",
+      "clientId": "deploy-board",
+      "name": "DeployBoard (Service B)",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
-      "secret": "service-b-secret-2026",
-      "clientAuthenticatorType": "client-secret",
+      "secret": "deploy-board-client-secret",
       "standardFlowEnabled": true,
-      "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
+      "rootUrl": "http://localhost:3002",
+      "baseUrl": "http://localhost:3002",
       "redirectUris": [
-        "http://localhost:3002/callback"
+        "http://localhost:3002/*"
       ],
       "webOrigins": [
         "http://localhost:3002"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:3002/*"
-      },
-      "defaultClientScopes": [
-        "web-origins",
-        "acr",
-        "profile",
-        "roles",
-        "email"
-      ]
+        "post.logout.redirect.uris": "http://localhost:3002/logged-out"
+      }
     }
   ],
   "users": [
     {
-      "username": "student1",
+      "username": "alice",
       "enabled": true,
       "emailVerified": true,
-      "firstName": "인천",
-      "lastName": "김",
-      "email": "student1@inu.ac.kr",
+      "firstName": "Alice",
+      "lastName": "Kim",
+      "email": "alice@example.com",
       "credentials": [
         {
           "type": "password",
-          "value": "pass1234",
+          "value": "alice1234",
           "temporary": false
         }
-      ],
-      "realmRoles": [
-        "user"
       ]
     },
     {
-      "username": "student2",
+      "username": "bob",
       "enabled": true,
       "emailVerified": true,
-      "firstName": "보안",
-      "lastName": "박",
-      "email": "student2@inu.ac.kr",
+      "firstName": "Bob",
+      "lastName": "Park",
+      "email": "bob@example.com",
       "credentials": [
         {
           "type": "password",
-          "value": "pass1234",
+          "value": "bob1234",
           "temporary": false
         }
-      ],
-      "realmRoles": [
-        "user"
       ]
     }
   ]
