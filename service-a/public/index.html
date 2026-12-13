@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SecretVault — Encrypted Secrets</title>
+  <link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body>
+  <div class="workspace">
+    <!-- Left Fixed Control Sidebar (330px) -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+          </span>
+          <div class="brand-text">
+            <div class="brand-title">SecretVault</div>
+            <div class="brand-sub" id="userIdentity">loading…</div>
+          </div>
+        </div>
+        <div class="header-actions">
+          <a id="peerLink" class="icon-btn" href="http://localhost:3002" title="DeployBoard (:3002)로 SSO 이동">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+              <polyline points="15 3 21 3 21 9"/>
+              <line x1="10" y1="14" x2="21" y2="3"/>
+            </svg>
+          </a>
+          <a class="icon-btn" href="/logout" title="통합 로그아웃 (Keycloak SLO)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+              <polyline points="16 17 21 12 16 7"/>
+              <line x1="21" y1="12" x2="9" y2="12"/>
+            </svg>
+          </a>
+        </div>
+      </div>
+
+      <!-- Folder-style Connected Tabs -->
+      <div class="folder-tabs" role="tablist">
+        <button class="folder-tab active" data-tab="controls" role="tab" aria-selected="true" title="Vault 제어">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
+          </svg>
+          <span>Vault</span>
+        </button>
+        <button class="folder-tab" data-tab="oidc" role="tab" aria-selected="false" title="OIDC 토큰 검사기">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+          <span>OIDC</span>
+        </button>
+      </div>
+
+      <!-- Tab Panel Body (seamless with active folder tab) -->
+      <div class="sidebar-panel">
+        <!-- Tab 1: Vault Controls -->
+        <section class="tab-pane active" id="pane-controls">
+          <div class="panel-group">
+            <div class="group-row">
+              <span class="group-label">KEK Envelope</span>
+              <span class="mono-val" id="kekVersionBadge">v1</span>
+            </div>
+            <div class="group-row">
+              <span class="group-label">Ed25519 Key</span>
+              <span class="mono-val muted" id="keyFingerprintBadge">—</span>
+            </div>
+            <button id="rotateKekBtn" class="quiet-action-btn" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23 4 23 10 17 10"/>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+              </svg>
+              <span>내 KEK 로테이션 (DEK 재래핑)</span>
+            </button>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="panel-group">
+            <div class="group-label">환경 필터</div>
+            <div class="icon-filter-row" id="envFilters">
+              <button class="filter-chip active" data-env="all" type="button">All</button>
+              <button class="filter-chip" data-env="dev" type="button">dev</button>
+              <button class="filter-chip" data-env="staging" type="button">staging</button>
+              <button class="filter-chip" data-env="prod" type="button">prod</button>
+            </div>
+          </div>
+
+          <div class="panel-group">
+            <div class="group-label">검색</div>
+            <input id="searchInput" class="minimal-input" type="text" placeholder="시크릿 또는 프로젝트 검색…" autocomplete="off" />
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="panel-group stats-grid">
+            <div class="stat-cell">
+              <div class="stat-num" id="statTotal">0</div>
+              <div class="stat-cap">암호화됨</div>
+            </div>
+            <div class="stat-cell dashed">
+              <div class="stat-num" id="statExpired">0</div>
+              <div class="stat-cap">만료됨</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 2: OIDC Inspector -->
+        <section class="tab-pane" id="pane-oidc">
+          <div class="panel-group">
+            <div class="group-row">
+              <span class="group-label">Provider</span>
+              <span class="mono-val" id="oidcIdp">—</span>
+            </div>
+            <div class="group-row">
+              <span class="group-label">Subject</span>
+              <span class="mono-val muted truncate" id="oidcSub">—</span>
+            </div>
+            <div class="group-row">
+              <span class="group-label">Session Cookie</span>
+              <span class="mono-val muted">sid.vault</span>
+            </div>
+          </div>
+          <div class="divider"></div>
+          <div class="panel-group">
+            <div class="group-label">ID / Access Token Claims</div>
+            <pre class="claims-box" id="oidcClaimsPre">{}</pre>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Right Main Fluid Canvas -->
+    <main class="canvas">
+      <header class="canvas-toolbar">
+        <div class="canvas-title-wrap">
+          <h1 class="canvas-title">Secrets</h1>
+          <span class="count-pill" id="visibleCount">0</span>
+        </div>
+        <button id="toggleCreateBtn" class="add-btn" type="button" title="새 시크릿 추가 (N)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"/>
+            <line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+        </button>
+      </header>
+
+      <!-- Zero-Modal 2-Line Compact Inline Creation Form -->
+      <div class="inline-create-wrap" id="inlineCreateWrap" aria-hidden="true">
+        <form class="inline-form" id="createForm" autocomplete="off">
+          <div class="inline-row-1">
+            <input id="newName" class="inline-input title-input" type="text" placeholder="SECRET_NAME (예: STRIPE_API_KEY)" required />
+            <input id="newValue" class="inline-input value-input" type="password" placeholder="평문 시크릿 값 (AES-256-GCM 암호화)" required />
+          </div>
+          <div class="inline-row-2">
+            <div class="inline-toolbar-left">
+              <div class="env-pill-group" id="createEnvGroup">
+                <button type="button" class="env-pill active" data-env="dev">dev</button>
+                <button type="button" class="env-pill" data-env="staging">staging</button>
+                <button type="button" class="env-pill" data-env="prod">prod</button>
+              </div>
+              <input id="newProject" class="inline-mini-input" type="text" placeholder="project" value="payments-api" required />
+              <div class="popover-anchor">
+                <button type="button" class="popover-trigger dashed" id="createExpiryBtn" title="만료일 설정">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                    <line x1="16" y1="2" x2="16" y2="6"/>
+                    <line x1="8" y1="2" x2="8" y2="6"/>
+                    <line x1="3" y1="10" x2="21" y2="10"/>
+                  </svg>
+                  <span id="createExpiryLabel">만료 없음</span>
+                </button>
+                <div class="mini-popover" id="createExpiryPopover">
+                  <button type="button" data-days="none">만료 없음</button>
+                  <button type="button" data-days="7">+7일</button>
+                  <button type="button" data-days="30">+30일</button>
+                  <button type="button" data-days="90">+90일</button>
+                  <button type="button" data-days="-1" class="warn">어제 (만료 테스트)</button>
+                </div>
+              </div>
+            </div>
+            <div class="inline-toolbar-right">
+              <button type="submit" class="icon-btn accent" title="저장 (Enter)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12"/>
+                </svg>
+              </button>
+              <button type="button" class="icon-btn" id="cancelCreateBtn" title="취소 (Esc)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="18" y1="6" x2="6" y2="18"/>
+                  <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <!-- Secret Cards List -->
+      <div class="canvas-scroll" id="secretsList"></div>
+    </main>
+  </div>
+
+  <!-- Quiet Bottom-Center Mini Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/assets/app.js"></script>
+</body>
+</html>
