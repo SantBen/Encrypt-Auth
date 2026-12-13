@@ -8,6 +8,7 @@ This project implements a Keycloak 26 OIDC SSO + Single Logout system across two
 
 ## Offline Handoff & Progress Tracking
 - **See [`AGENT_HANDOFF.md`](AGENT_HANDOFF.md)** for live implementation progress (Implemented vs. Not Implemented), exact installed package versions, API signatures, verification results, and the exact next step to resume from if a session is interrupted.
+- **See [`docs/SERVICE_REPORT.md`](docs/SERVICE_REPORT.md)** for the Korean assignment submission report covering OIDC SSO/SLO flow, ML-KEM-768/ML-DSA-65 cryptography, Service A/B APIs & schema, `npm test` results, and real-time PQC benchmark measurements.
 
 ## Architecture & Domain Rules
 1. **Pure JS Cryptography Only**: Windows App Control blocks unsigned native binaries; use only `@noble/post-quantum` and Node.js built-in `crypto`.
