@@ -274,6 +274,7 @@ test('SecretVault CRUD, owner-only 403, KEK rotation isolation, expired binding 
     assert.equal(bobDecOwn.status, 200);
     assert.equal((await bobDecOwn.json()).plaintext, 'bob-secret-pw');
   } finally {
+    server.closeAllConnections?.();
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

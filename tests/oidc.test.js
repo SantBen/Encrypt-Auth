@@ -112,6 +112,7 @@ test('requireAuthOrBearer rejects malformed or inactive Bearer token and accepts
     assert.equal(data.user.preferred_username, 'alice');
     assert.equal(data.user.email, 'alice@example.com');
   } finally {
+    server.closeAllConnections?.();
     server.close();
   }
 });
@@ -200,6 +201,7 @@ test('requireAuth invalidates session on inactive token (SLO), /logout redirects
     assert.equal(loc.searchParams.get('post_logout_redirect_uri'), 'http://localhost:3001/logged-out');
     assert.equal(loc.searchParams.get('id_token_hint'), 'id-tok-456');
   } finally {
+    server.closeAllConnections?.();
     server.close();
   }
 });
