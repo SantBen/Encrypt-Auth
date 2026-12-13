@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SecretVault — Encrypted Secrets</title>
+  <title>SecretVault — Encrypted Vault &amp; One-Time Share</title>
   <link rel="stylesheet" href="/assets/style.css" />
 </head>
 <body>
@@ -24,7 +24,7 @@
           </div>
         </div>
         <div class="header-actions">
-          <a id="peerLink" class="icon-btn" href="http://localhost:3002" title="DeployBoard (:3002)로 SSO 이동">
+          <a id="peerLink" class="icon-btn" href="http://localhost:3002" title="SecretDrop (:3002)로 SSO 이동">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
               <polyline points="15 3 21 3 21 9"/>
@@ -43,11 +43,18 @@
 
       <!-- Folder-style Connected Tabs -->
       <div class="folder-tabs" role="tablist">
-        <button class="folder-tab active" data-tab="controls" role="tab" aria-selected="true" title="Vault 제어">
+        <button class="folder-tab active" data-tab="controls" role="tab" aria-selected="true" title="보관함 제어">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
           </svg>
           <span>Vault</span>
+        </button>
+        <button class="folder-tab" data-tab="shares" role="tab" aria-selected="false" title="일회성 전달 이력">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"/>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+          </svg>
+          <span>전달</span>
         </button>
         <button class="folder-tab" data-tab="oidc" role="tab" aria-selected="false" title="OIDC 토큰 검사기">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -57,7 +64,7 @@
         </button>
       </div>
 
-      <!-- Tab Panel Body (seamless with active folder tab) -->
+      <!-- Tab Panel Body -->
       <div class="sidebar-panel">
         <!-- Tab 1: Vault Controls -->
         <section class="tab-pane active" id="pane-controls">
@@ -82,18 +89,18 @@
           <div class="divider"></div>
 
           <div class="panel-group">
-            <div class="group-label">환경 필터</div>
-            <div class="icon-filter-row" id="envFilters">
-              <button class="filter-chip active" data-env="all" type="button">All</button>
-              <button class="filter-chip" data-env="dev" type="button">dev</button>
-              <button class="filter-chip" data-env="staging" type="button">staging</button>
-              <button class="filter-chip" data-env="prod" type="button">prod</button>
+            <div class="group-label">카테고리 필터</div>
+            <div class="icon-filter-row" id="categoryFilters">
+              <button class="filter-chip active" data-cat="all" type="button">All</button>
+              <button class="filter-chip" data-cat="message" type="button">메시지</button>
+              <button class="filter-chip" data-cat="memo" type="button">메모</button>
+              <button class="filter-chip" data-cat="credential" type="button">계정·키</button>
             </div>
           </div>
 
           <div class="panel-group">
             <div class="group-label">검색</div>
-            <input id="searchInput" class="minimal-input" type="text" placeholder="시크릿 또는 프로젝트 검색…" autocomplete="off" />
+            <input id="searchInput" class="minimal-input" type="text" placeholder="제목 또는 메모 검색…" autocomplete="off" />
           </div>
 
           <div class="divider"></div>
@@ -101,16 +108,32 @@
           <div class="panel-group stats-grid">
             <div class="stat-cell">
               <div class="stat-num" id="statTotal">0</div>
-              <div class="stat-cap">암호화됨</div>
+              <div class="stat-cap">암호화 보관</div>
             </div>
             <div class="stat-cell dashed">
-              <div class="stat-num" id="statExpired">0</div>
-              <div class="stat-cap">만료됨</div>
+              <div class="stat-num" id="statClaimed">0</div>
+              <div class="stat-cap">수령 완료</div>
             </div>
           </div>
         </section>
 
-        <!-- Tab 2: OIDC Inspector -->
+        <!-- Tab 2: One-Time Share Audit Log -->
+        <section class="tab-pane" id="pane-shares">
+          <div class="panel-group">
+            <div class="group-row">
+              <span class="group-label">일회성 공유 키 이력</span>
+              <button id="refreshSharesBtn" class="icon-btn" type="button" title="전달 이력 새로고침">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="23 4 23 10 17 10"/>
+                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                </svg>
+              </button>
+            </div>
+            <div id="sharesAuditList" class="audit-list"></div>
+          </div>
+        </section>
+
+        <!-- Tab 3: OIDC Inspector -->
         <section class="tab-pane" id="pane-oidc">
           <div class="panel-group">
             <div class="group-row">
@@ -139,10 +162,10 @@
     <main class="canvas">
       <header class="canvas-toolbar">
         <div class="canvas-title-wrap">
-          <h1 class="canvas-title">Secrets</h1>
+          <h1 class="canvas-title">Encrypted Vault</h1>
           <span class="count-pill" id="visibleCount">0</span>
         </div>
-        <button id="toggleCreateBtn" class="add-btn" type="button" title="새 시크릿 추가 (N)">
+        <button id="toggleCreateBtn" class="add-btn" type="button" title="새 암호화 데이터 추가 (N)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="12" y1="5" x2="12" y2="19"/>
             <line x1="5" y1="12" x2="19" y2="12"/>
@@ -154,17 +177,18 @@
       <div class="inline-create-wrap" id="inlineCreateWrap" aria-hidden="true">
         <form class="inline-form" id="createForm" autocomplete="off">
           <div class="inline-row-1">
-            <input id="newName" class="inline-input title-input" type="text" placeholder="SECRET_NAME (예: STRIPE_API_KEY)" required />
-            <input id="newValue" class="inline-input value-input" type="password" placeholder="평문 시크릿 값 (AES-256-GCM 암호화)" required />
+            <input id="newTitle" class="inline-input title-input" type="text" placeholder="제목 (예: 프로젝트 회의 비밀번호, 팀 공지 메시지)" required />
+            <input id="newContent" class="inline-input value-input" type="text" placeholder="암호화할 내용 (AES-256-GCM 암호화 저장)" required />
           </div>
           <div class="inline-row-2">
             <div class="inline-toolbar-left">
-              <div class="env-pill-group" id="createEnvGroup">
-                <button type="button" class="env-pill active" data-env="dev">dev</button>
-                <button type="button" class="env-pill" data-env="staging">staging</button>
-                <button type="button" class="env-pill" data-env="prod">prod</button>
+              <div class="env-pill-group" id="createCatGroup">
+                <button type="button" class="env-pill active" data-cat="message">메시지</button>
+                <button type="button" class="env-pill" data-cat="memo">메모</button>
+                <button type="button" class="env-pill" data-cat="credential">계정·키</button>
+                <button type="button" class="env-pill" data-cat="document">문서</button>
               </div>
-              <input id="newProject" class="inline-mini-input" type="text" placeholder="project" value="payments-api" required />
+              <input id="newNote" class="inline-mini-input" type="text" placeholder="설명 메모 (선택)" />
               <div class="popover-anchor">
                 <button type="button" class="popover-trigger dashed" id="createExpiryBtn" title="만료일 설정">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -179,7 +203,6 @@
                   <button type="button" data-days="none">만료 없음</button>
                   <button type="button" data-days="7">+7일</button>
                   <button type="button" data-days="30">+30일</button>
-                  <button type="button" data-days="90">+90일</button>
                   <button type="button" data-days="-1" class="warn">어제 (만료 테스트)</button>
                 </div>
               </div>
@@ -201,8 +224,8 @@
         </form>
       </div>
 
-      <!-- Secret Cards List -->
-      <div class="canvas-scroll" id="secretsList"></div>
+      <!-- Vault Items List -->
+      <div class="canvas-scroll" id="itemsList"></div>
     </main>
   </div>
 

@@ -14,6 +14,10 @@ import {
   signPayload,
   verifyPayload,
   sha256Hex,
+  generateShareKey,
+  hashShareKey,
+  encryptWithShareKey,
+  decryptWithShareKey,
 } from '../shared/crypto.js';
 
 const MASTER_KEY = 'unit-test-master-key-32-bytes-minimum';
@@ -104,4 +108,21 @@ test('Ed25519 signPayload and verifyPayload handle canonical key ordering and de
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+
+test('One-time share key generation, hashing, AES-256-GCM encryption/decryption, and wrong-key rejection', () => {
+  const key = generateShareKey();
+  assert.match(key, /^SV-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+  assert.equal(hashShareKey(key), hashShareKey(key.toLowerCase()));
+
+  const plaintext = '프로젝트 회의실 비밀번호는 4920# 입니다.';
+  const blob = encryptWithShareKey(plaintext, key, 'shr_001');
+  assert.equal(JSON.stringify(blob).includes(plaintext), false);
+  assert.equal(decryptWithShareKey(blob, key, 'shr_001'), plaintext);
+  assert.equal(decryptWithShareKey(blob, key.toLowerCase(), 'shr_001'), plaintext);
+
+  const otherKey = generateShareKey();
+  assert.throws(() => decryptWithShareKey(blob, otherKey, 'shr_001'));
+  assert.throws(() => decryptWithShareKey(blob, key, 'shr_wrong'));
 });

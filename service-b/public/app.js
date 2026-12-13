@@ -1,13 +1,18 @@
+const CAT_LABELS = {
+  message: '메시지',
+  memo: '메모',
+  credential: '계정·키',
+  document: '문서',
+};
+
 const state = {
   me: null,
-  vaultSecrets: [],
-  releases: [],
-  envFilter: 'all',
+  messages: [],
+  categoryFilter: 'all',
   search: '',
-  createOpen: false,
-  createEnv: 'dev',
-  selectedSecretIds: new Set(),
+  claimOpen: true,
   verifyResults: new Map(),
+  expandedIds: new Set(),
   justLandedId: null,
 };
 
@@ -15,27 +20,21 @@ const els = {
   userIdentity: document.getElementById('userIdentity'),
   peerLink: document.getElementById('peerLink'),
   vaultStatus: document.getElementById('vaultStatus'),
+  vaultFingerprint: document.getElementById('vaultFingerprint'),
   refreshVaultBtn: document.getElementById('refreshVaultBtn'),
-  envFilters: document.getElementById('envFilters'),
+  categoryFilters: document.getElementById('categoryFilters'),
   searchInput: document.getElementById('searchInput'),
-  statDeployed: document.getElementById('statDeployed'),
-  statRolledBack: document.getElementById('statRolledBack'),
+  statReceived: document.getElementById('statReceived'),
+  statVerified: document.getElementById('statVerified'),
   oidcIdp: document.getElementById('oidcIdp'),
   oidcSub: document.getElementById('oidcSub'),
   oidcClaimsPre: document.getElementById('oidcClaimsPre'),
   visibleCount: document.getElementById('visibleCount'),
-  toggleCreateBtn: document.getElementById('toggleCreateBtn'),
-  inlineCreateWrap: document.getElementById('inlineCreateWrap'),
-  releaseForm: document.getElementById('releaseForm'),
-  relProject: document.getElementById('relProject'),
-  relVersion: document.getElementById('relVersion'),
-  relNotes: document.getElementById('relNotes'),
-  createEnvGroup: document.getElementById('createEnvGroup'),
-  secretPickerBtn: document.getElementById('secretPickerBtn'),
-  secretPickerLabel: document.getElementById('secretPickerLabel'),
-  secretPickerPopover: document.getElementById('secretPickerPopover'),
-  cancelCreateBtn: document.getElementById('cancelCreateBtn'),
-  releasesList: document.getElementById('releasesList'),
+  toggleClaimBtn: document.getElementById('toggleClaimBtn'),
+  inlineClaimWrap: document.getElementById('inlineClaimWrap'),
+  claimForm: document.getElementById('claimForm'),
+  shareKeyInput: document.getElementById('shareKeyInput'),
+  inboxList: document.getElementById('inboxList'),
   toast: document.getElementById('toast'),
 };
 
@@ -44,7 +43,7 @@ function showToast(msg) {
   els.toast.textContent = msg;
   els.toast.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2000);
+  toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2400);
 }
 
 function escapeHtml(str) {
@@ -90,239 +89,165 @@ document.querySelectorAll('.folder-tab').forEach((tab) => {
   });
 });
 
-// Create Form Toggle (+ rotates 45deg -> X)
-function setCreateOpen(open) {
-  state.createOpen = open;
-  els.toggleCreateBtn.classList.toggle('open', open);
-  els.inlineCreateWrap.classList.toggle('open', open);
-  els.inlineCreateWrap.setAttribute('aria-hidden', String(!open));
+// Toggle Claim Bar (+ rotates 45deg -> X)
+function setClaimOpen(open) {
+  state.claimOpen = open;
+  els.toggleClaimBtn.classList.toggle('open', open);
+  els.inlineClaimWrap.classList.toggle('open', open);
+  els.inlineClaimWrap.setAttribute('aria-hidden', String(!open));
   if (open) {
-    setTimeout(() => els.relProject.focus(), 60);
-  } else {
-    els.secretPickerPopover.classList.remove('open');
+    setTimeout(() => els.shareKeyInput.focus(), 60);
   }
 }
 
-els.toggleCreateBtn.addEventListener('click', () => setCreateOpen(!state.createOpen));
-els.cancelCreateBtn.addEventListener('click', () => setCreateOpen(false));
+els.toggleClaimBtn.addEventListener('click', () => setClaimOpen(!state.claimOpen));
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    if (state.createOpen) setCreateOpen(false);
-    els.secretPickerPopover.classList.remove('open');
+  if (e.key === 'Escape' && state.claimOpen) {
+    setClaimOpen(false);
   } else if (
     e.key.toLowerCase() === 'n' &&
     !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)
   ) {
     e.preventDefault();
-    setCreateOpen(true);
+    setClaimOpen(true);
   }
 });
 
-// Env pills in inline form
-els.createEnvGroup.addEventListener('click', (e) => {
-  const btn = e.target.closest('.env-pill');
-  if (!btn) return;
-  state.createEnv = btn.dataset.env;
-  els.createEnvGroup.querySelectorAll('.env-pill').forEach((b) =>
-    b.classList.toggle('active', b === btn),
-  );
-});
-
-// Custom Secret Picker Popover
-function updateSecretPickerLabel() {
-  const n = state.selectedSecretIds.size;
-  els.secretPickerLabel.textContent = `시크릿 바인딩 (${n})`;
-  els.secretPickerBtn.classList.toggle('dashed', n === 0);
-}
-
-function renderSecretPicker() {
-  if (state.vaultSecrets.length === 0) {
-    els.secretPickerPopover.innerHTML = `<div style="padding:8px;color:var(--text-muted);font-size:12px">바인딩할 시크릿이 없습니다</div>`;
-    return;
-  }
-  els.secretPickerPopover.innerHTML = state.vaultSecrets
-    .map((s) => {
-      const checked = state.selectedSecretIds.has(s.id) ? 'checked' : '';
-      return `
-        <label class="secret-pick-item ${s.expired ? 'expired' : ''}">
-          <span class="secret-pick-left">
-            <input type="checkbox" value="${escapeHtml(s.id)}" ${checked} />
-            <span class="secret-pick-name">${escapeHtml(s.name)}</span>
-          </span>
-          <span class="secret-pick-meta">${escapeHtml(s.env)}${s.expired ? ' · 만료' : ''}</span>
-        </label>
-      `;
-    })
-    .join('');
-}
-
-els.secretPickerBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  renderSecretPicker();
-  els.secretPickerPopover.classList.toggle('open');
-});
-
-els.secretPickerPopover.addEventListener('change', (e) => {
-  const cb = e.target.closest('input[type="checkbox"]');
-  if (!cb) return;
-  if (cb.checked) state.selectedSecretIds.add(cb.value);
-  else state.selectedSecretIds.delete(cb.value);
-  updateSecretPickerLabel();
-});
-
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('.popover-anchor')) {
-    els.secretPickerPopover.classList.remove('open');
-  }
-});
-
-// Create Release Submit
-els.releaseForm.addEventListener('submit', async (e) => {
+// Claim One-Time Share Key Submit
+els.claimForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+  const key = els.shareKeyInput.value.trim();
+  if (!key) return;
   try {
-    const created = await api('/api/releases', {
+    const received = await api('/api/claim', {
       method: 'POST',
-      body: JSON.stringify({
-        project: els.relProject.value.trim(),
-        version: els.relVersion.value.trim(),
-        env: state.createEnv,
-        notes: els.relNotes.value.trim(),
-        secretIds: Array.from(state.selectedSecretIds),
-      }),
+      body: JSON.stringify({ shareKey: key }),
     });
-    state.justLandedId = created.id;
-    els.relVersion.value = '';
-    els.relNotes.value = '';
-    state.selectedSecretIds.clear();
-    updateSecretPickerLabel();
-    setCreateOpen(false);
-    await loadReleases();
-    showToast(`${created.project} ${created.version} 배포됨`);
+    state.justLandedId = received.id;
+    state.expandedIds.add(received.id);
+    els.shareKeyInput.value = '';
+    await loadInbox();
+    showToast(`"${received.title}" 수령 완료 (공유 키 즉시 소진됨)`);
   } catch (err) {
-    showToast(`배포 실패: ${err.message}`);
+    showToast(`열람 불가: ${err.message}`);
   }
 });
 
 // Filters
-els.envFilters.addEventListener('click', (e) => {
+els.categoryFilters.addEventListener('click', (e) => {
   const chip = e.target.closest('.filter-chip');
   if (!chip) return;
-  state.envFilter = chip.dataset.env;
-  els.envFilters.querySelectorAll('.filter-chip').forEach((c) =>
+  state.categoryFilter = chip.dataset.cat;
+  els.categoryFilters.querySelectorAll('.filter-chip').forEach((c) =>
     c.classList.toggle('active', c === chip),
   );
-  renderReleases();
+  renderInbox();
 });
 
 els.searchInput.addEventListener('input', () => {
   state.search = els.searchInput.value.trim().toLowerCase();
-  renderReleases();
+  renderInbox();
 });
 
 els.refreshVaultBtn.addEventListener('click', async () => {
-  await loadVaultSecrets(true);
+  await loadVaultStatus(true);
 });
 
-function renderReleases() {
-  const filtered = state.releases.filter((r) => {
-    if (state.envFilter !== 'all' && r.env !== state.envFilter) return false;
+function renderInbox() {
+  const filtered = state.messages.filter((m) => {
+    if (state.categoryFilter !== 'all' && m.category !== state.categoryFilter) return false;
     if (state.search) {
-      const hay = `${r.project} ${r.version} ${r.notes} ${r.env}`.toLowerCase();
+      const hay = `${m.title} ${m.plaintext} ${m.sender?.username || ''} ${m.sender?.email || ''}`.toLowerCase();
       if (!hay.includes(state.search)) return false;
     }
     return true;
   });
 
   els.visibleCount.textContent = String(filtered.length);
-  els.statDeployed.textContent = String(state.releases.filter((r) => r.status === 'deployed').length);
-  els.statRolledBack.textContent = String(state.releases.filter((r) => r.status === 'rolled-back').length);
+  els.statReceived.textContent = String(state.messages.length);
+  let verifiedCount = 0;
+  for (const res of state.verifyResults.values()) {
+    if (res.valid) verifiedCount += 1;
+  }
+  els.statVerified.textContent = String(verifiedCount);
 
   if (filtered.length === 0) {
-    els.releasesList.innerHTML = `<div class="empty-state">배포 이력이 없습니다. 우측 상단 + 버튼 또는 N 키로 릴리스를 생성하세요.</div>`;
+    els.inboxList.innerHTML = `<div class="empty-state">수령한 메시지가 없습니다. 상단에 일회성 공유 키(SV-…)를 입력해 데이터를 열어보세요.</div>`;
     return;
   }
 
-  els.releasesList.innerHTML = '';
-  for (const rel of filtered) {
+  els.inboxList.innerHTML = '';
+  for (const msg of filtered) {
     const card = document.createElement('article');
-    const vResult = state.verifyResults.get(rel.id);
-    const secretCount = rel.secretBundle?.manifest?.secrets?.length || 0;
+    const vResult = state.verifyResults.get(msg.id);
+    const isExpanded = state.expandedIds.has(msg.id) || Boolean(vResult);
 
     card.className = 'release-card';
-    if (rel.status === 'rolled-back') card.classList.add('rolled-back');
-    if (vResult) card.classList.add('expanded');
-    if (state.justLandedId === rel.id) {
+    if (isExpanded) card.classList.add('expanded');
+    if (state.justLandedId === msg.id) {
       card.classList.add('landing');
       state.justLandedId = null;
     }
 
+    const verifyBanner = vResult
+      ? `<div class="verify-banner ${vResult.valid ? 'ok' : 'fail'}">
+          ${
+            vResult.valid
+              ? `✓ Ed25519 발신자 서명 및 SHA-256 원문 무결성 유효 (key: ${escapeHtml(vResult.keyFingerprint)})`
+              : `✕ 1-byte 변조 탐지 — Ed25519 서명 검증 실패 (key: ${escapeHtml(vResult.keyFingerprint)})`
+          }
+        </div>`
+      : '';
+
+    const senderLabel = msg.sender?.username || msg.sender?.email || 'unknown';
+
     card.innerHTML = `
       <div class="card-head">
         <div class="card-title-group">
-          <span class="env-dot ${escapeHtml(rel.env)}"></span>
-          <span class="card-name">${escapeHtml(rel.project)}</span>
-          <span class="card-version">${escapeHtml(rel.version)}</span>
-          <span class="card-sub-inline">${rel.status === 'rolled-back' ? 'rolled-back' : rel.env}</span>
+          <span class="env-dot ${escapeHtml(msg.category)}"></span>
+          <span class="card-name">${escapeHtml(msg.title)}</span>
+          <span class="card-sub-inline">from ${escapeHtml(senderLabel)}</span>
         </div>
-        <span class="card-sub-inline">${secretCount > 0 ? `signed · ${secretCount}` : 'no bundle'}</span>
+        <span class="card-sub-inline">${formatTime(msg.claimedAt)}</span>
       </div>
       <div class="card-details">
+        <div class="inbox-plaintext-box">
+          <div class="plaintext-content selectable">${escapeHtml(msg.plaintext)}</div>
+          <button type="button" class="icon-btn" data-action="copy" title="내용 복사">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+        </div>
         <div class="card-meta-row">
           <div class="meta-items">
-            <span>${formatTime(rel.deployedAt)}</span>
-            ${rel.notes ? `<span>${escapeHtml(rel.notes)}</span>` : ''}
-            ${rel.secretBundle ? `<span>Ed25519:${escapeHtml(rel.secretBundle.keyFingerprint)}</span>` : ''}
+            <span>${CAT_LABELS[msg.category] || msg.category}</span>
+            <span>발신: ${escapeHtml(senderLabel)}</span>
+            <span class="mono-val muted">key ${escapeHtml(msg.signedReceipt?.keyFingerprint || '—')}</span>
           </div>
           <div class="card-actions">
-            ${
-              rel.secretBundle
-                ? `
-                  <button type="button" class="icon-btn accent" data-action="verify" title="Ed25519 서명 검증">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="20 6 9 17 4 12"/></svg>
-                  </button>
-                  <button type="button" class="icon-btn warn" data-action="tamper" title="1-Byte 변조 검증 테스트">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                  </button>
-                `
-                : ''
-            }
-            ${
-              rel.status === 'deployed'
-                ? `
-                  <button type="button" class="icon-btn danger" data-action="rollback" title="릴리스 롤백">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
-                  </button>
-                `
-                : ''
-            }
+            <button type="button" class="mini-action-btn accent" data-action="verify" title="Ed25519 서명 검증">서명 검증</button>
+            <button type="button" class="mini-action-btn warn" data-action="tamper" title="1-byte 변조 시뮬레이션">1-byte 변조</button>
+            <button type="button" class="icon-btn danger" data-action="delete" title="수신함에서 삭제">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6"/>
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+              </svg>
+            </button>
           </div>
         </div>
-        ${
-          vResult
-            ? `<div class="verify-bar ${vResult.valid ? 'ok' : 'fail'}">
-                ${
-                  vResult.valid
-                    ? `Ed25519 서명 유효 (key ${escapeHtml(vResult.keyFingerprint)})`
-                    : vResult.tampered
-                      ? `1-Byte 변조 탐지됨 → Ed25519 서명 검증 실패 (valid: false)`
-                      : `Ed25519 서명 검증 실패`
-                }
-              </div>`
-            : ''
-        }
+        ${verifyBanner}
       </div>
     `;
 
-    // 0.6s (600ms) Hover Progressive Disclosure
+    // 0.6s Hover Progressive Disclosure
     let hoverTimer = null;
     card.addEventListener('mouseenter', () => {
-      if (state.verifyResults.has(rel.id)) return;
+      if (state.expandedIds.has(msg.id) || state.verifyResults.has(msg.id)) return;
       hoverTimer = setTimeout(() => card.classList.add('expanded'), 600);
     });
     card.addEventListener('mouseleave', () => {
       clearTimeout(hoverTimer);
-      if (!state.verifyResults.has(rel.id)) {
+      if (!state.expandedIds.has(msg.id) && !state.verifyResults.has(msg.id)) {
         card.classList.remove('expanded');
       }
     });
@@ -332,50 +257,57 @@ function renderReleases() {
       if (!btn) return;
       const action = btn.dataset.action;
 
-      if (action === 'verify' || action === 'tamper') {
+      if (action === 'copy') {
+        await navigator.clipboard?.writeText(msg.plaintext || '');
+        showToast('메시지가 클립보드에 복사됨');
+      } else if (action === 'verify' || action === 'tamper') {
         try {
-          const res = await api(`/api/releases/${rel.id}/verify`, {
+          const res = await api(`/api/inbox/${msg.id}/verify`, {
             method: 'POST',
             body: JSON.stringify({ tamperTest: action === 'tamper' }),
           });
-          state.verifyResults.set(rel.id, res);
-          renderReleases();
-          showToast(res.valid ? 'Ed25519 서명 검증 통과' : '변조 탐지: 서명 무효');
+          state.verifyResults.set(msg.id, res);
+          renderInbox();
+          showToast(res.valid ? 'Ed25519 서명 검증 성공' : '1-byte 변조 탐지됨 (서명 무효)');
         } catch (err) {
-          showToast(`검증 오류: ${err.message}`);
+          showToast(`검증 실패: ${err.message}`);
         }
-      } else if (action === 'rollback') {
+      } else if (action === 'delete') {
         try {
-          await api(`/api/releases/${rel.id}/rollback`, { method: 'POST' });
-          await loadReleases();
-          showToast(`${rel.project} ${rel.version} 롤백됨`);
+          await api(`/api/inbox/${msg.id}`, { method: 'DELETE' });
+          state.expandedIds.delete(msg.id);
+          state.verifyResults.delete(msg.id);
+          await loadInbox();
+          showToast('수신함에서 삭제됨');
         } catch (err) {
-          showToast(`롤백 실패: ${err.message}`);
+          showToast(`삭제 실패: ${err.message}`);
         }
       }
     });
 
-    els.releasesList.appendChild(card);
+    els.inboxList.appendChild(card);
   }
 }
 
-async function loadVaultSecrets(notify = false) {
+async function loadVaultStatus(notify = false) {
   try {
-    const data = await api('/api/vault-secrets');
-    state.vaultSecrets = data.secrets || [];
-    els.vaultStatus.textContent = `${state.vaultSecrets.length}개 동기화됨`;
-    renderSecretPicker();
-    if (notify) showToast(`SecretVault 시크릿 ${state.vaultSecrets.length}건 동기화됨`);
+    const data = await api('/api/vault-status');
+    els.vaultStatus.textContent = '연결됨';
+    els.vaultStatus.style.color = 'var(--accent)';
+    els.vaultFingerprint.textContent = data.keyFingerprint || '—';
+    if (notify) showToast(`SecretVault 연결 확인 (${data.keyFingerprint})`);
   } catch (err) {
-    els.vaultStatus.textContent = '연결 실패';
-    if (notify) showToast(`SecretVault 오류: ${err.message}`);
+    els.vaultStatus.textContent = '연결 불가 (502)';
+    els.vaultStatus.style.color = '#dc2626';
+    els.vaultFingerprint.textContent = '—';
+    if (notify) showToast(`Vault 연결 오류: ${err.message}`);
   }
 }
 
-async function loadReleases() {
-  const data = await api('/api/releases');
-  state.releases = data.releases || [];
-  renderReleases();
+async function loadInbox() {
+  const data = await api('/api/inbox');
+  state.messages = data.messages || [];
+  renderInbox();
 }
 
 async function init() {
@@ -388,7 +320,7 @@ async function init() {
     els.oidcIdp.textContent = idpLabel;
     els.oidcSub.textContent = me.user.sub;
     els.oidcClaimsPre.textContent = JSON.stringify(me.claims || me.user, null, 2);
-    await Promise.all([loadVaultSecrets(false), loadReleases()]);
+    await Promise.all([loadVaultStatus(false), loadInbox()]);
   } catch (err) {
     showToast(`초기화 오류: ${err.message}`);
   }

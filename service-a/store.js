@@ -4,13 +4,18 @@ import path from 'node:path';
 export function createVaultStore(filePath) {
   function ensureData() {
     if (!fs.existsSync(filePath)) {
-      return { kekVersions: {}, secrets: [] };
+      return { kekVersions: {}, items: [], shares: [] };
     }
     const raw = fs.readFileSync(filePath, 'utf8');
     const parsed = JSON.parse(raw);
     return {
       kekVersions: parsed.kekVersions || {},
-      secrets: Array.isArray(parsed.secrets) ? parsed.secrets : [],
+      items: Array.isArray(parsed.items)
+        ? parsed.items
+        : Array.isArray(parsed.secrets)
+          ? parsed.secrets
+          : [],
+      shares: Array.isArray(parsed.shares) ? parsed.shares : [],
     };
   }
 

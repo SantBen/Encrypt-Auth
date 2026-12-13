@@ -7,7 +7,7 @@ const PORT = Number(process.env.PORT_B || 3002);
 const oidcClient = createOidcClient(config.clients.deploy);
 
 const app = createServiceBApp({
-  storePath: path.resolve(process.cwd(), 'data', 'deployments.json'),
+  storePath: path.resolve(process.cwd(), 'data', 'inbox.json'),
   serviceAUrl: config.serviceAUrl,
   sessionSecret: config.sessionSecretDeploy,
   oidcClient,
@@ -15,5 +15,5 @@ const app = createServiceBApp({
 });
 
 app.listen(PORT, () => {
-  console.log(`[DeployBoard] listening on http://localhost:${PORT} (cookie: ${config.clients.deploy.cookieName})`);
+  console.log(`[SecretDrop] listening on http://localhost:${PORT} (cookie: ${config.clients.deploy.cookieName})`);
 });

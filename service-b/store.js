@@ -1,15 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export function createDeployStore(filePath) {
+export function createInboxStore(filePath) {
   function read() {
     if (!fs.existsSync(filePath)) {
-      return { releases: [] };
+      return { messages: [] };
     }
     const raw = fs.readFileSync(filePath, 'utf8');
     const parsed = JSON.parse(raw);
     return {
-      releases: Array.isArray(parsed.releases) ? parsed.releases : [],
+      messages: Array.isArray(parsed.messages) ? parsed.messages : [],
     };
   }
 

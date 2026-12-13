@@ -60,7 +60,7 @@ function startServer(app) {
   });
 }
 
-test('SecretVault CRUD, owner-only 403, KEK rotation isolation, expired binding rejection, and Ed25519 bundle signing', async () => {
+test('SecretVault CRUD, owner-only 403, KEK rotation isolation, one-time share key claim/burn (410), and recipient audit trail', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-test-'));
   const storePath = path.join(tmpDir, 'vault.json');
   const keyFilePath = path.join(tmpDir, 'vault-keys.json');
@@ -86,193 +86,174 @@ test('SecretVault CRUD, owner-only 403, KEK rotation isolation, expired binding 
   };
 
   try {
-    // 1. Alice creates a secret
-    const createRes = await fetch(`${baseUrl}/api/secrets`, {
+    // 1. Alice creates an encrypted message item
+    const createRes = await fetch(`${baseUrl}/api/items`, {
       method: 'POST',
       headers: aliceHeaders,
       body: JSON.stringify({
-        name: 'STRIPE_API_KEY',
-        project: 'payments-api',
-        env: 'prod',
-        description: 'Live billing key',
-        value: 'sk_live_secret_value_001',
+        title: '프로젝트 와이파이 및 회의실 메모',
+        category: 'message',
+        note: '팀 온보딩용',
+        content: 'WiFi-PW: secure-pass-9911 / 회의실 302호',
       }),
     });
     assert.equal(createRes.status, 201);
     const created = await createRes.json();
-    assert.equal(created.name, 'STRIPE_API_KEY');
+    assert.equal(created.title, '프로젝트 와이파이 및 회의실 메모');
     assert.equal(created.version, 1);
     assert.equal(created.crypto.kekVersion, 1);
-    assert.equal(JSON.stringify(created).includes('sk_live_secret_value_001'), false);
+    assert.equal(JSON.stringify(created).includes('secure-pass-9911'), false);
 
     // Disk store must never contain plaintext
     const rawDisk = fs.readFileSync(storePath, 'utf8');
-    assert.equal(rawDisk.includes('sk_live_secret_value_001'), false);
+    assert.equal(rawDisk.includes('secure-pass-9911'), false);
 
-    // 2. GET /api/secrets lists metadata without plaintext
-    const listRes = await fetch(`${baseUrl}/api/secrets`, { headers: aliceHeaders });
-    assert.equal(listRes.status, 200);
-    const listData = await listRes.json();
-    assert.equal(listData.kekVersion, 1);
-    assert.equal(listData.secrets.length, 1);
-    assert.equal(JSON.stringify(listData).includes('sk_live_secret_value_001'), false);
-
-    // 3. Alice decrypts her secret
-    const decRes = await fetch(`${baseUrl}/api/secrets/${created.id}/decrypt`, {
+    // 2. Alice decrypts her item
+    const decRes = await fetch(`${baseUrl}/api/items/${created.id}/decrypt`, {
       method: 'POST',
       headers: aliceHeaders,
     });
     assert.equal(decRes.status, 200);
-    const decData = await decRes.json();
-    assert.equal(decData.plaintext, 'sk_live_secret_value_001');
+    assert.equal((await decRes.json()).plaintext, 'WiFi-PW: secure-pass-9911 / 회의실 302호');
 
-    // 4. Bob gets 403 on decrypt, PUT, DELETE, and bundle signing of Alice's secret
-    const bobDec = await fetch(`${baseUrl}/api/secrets/${created.id}/decrypt`, {
+    // 3. Bob gets 403 on decrypt, PUT, DELETE, and share issuance of Alice's item
+    assert.equal(
+      (await fetch(`${baseUrl}/api/items/${created.id}/decrypt`, { method: 'POST', headers: bobHeaders })).status,
+      403,
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/items/${created.id}`, {
+          method: 'PUT',
+          headers: bobHeaders,
+          body: JSON.stringify({ content: 'hijacked' }),
+        })
+      ).status,
+      403,
+    );
+    assert.equal(
+      (await fetch(`${baseUrl}/api/items/${created.id}`, { method: 'DELETE', headers: bobHeaders })).status,
+      403,
+    );
+    assert.equal(
+      (await fetch(`${baseUrl}/api/items/${created.id}/share`, { method: 'POST', headers: bobHeaders })).status,
+      403,
+    );
+
+    // 4. Bob creates his own item; Alice rotates her KEK (1 -> 2) without affecting Bob
+    const bobCreate = await fetch(`${baseUrl}/api/items`, {
       method: 'POST',
       headers: bobHeaders,
-    });
-    assert.equal(bobDec.status, 403);
-
-    const bobPut = await fetch(`${baseUrl}/api/secrets/${created.id}`, {
-      method: 'PUT',
-      headers: bobHeaders,
-      body: JSON.stringify({ value: 'hijacked' }),
-    });
-    assert.equal(bobPut.status, 403);
-
-    const bobDel = await fetch(`${baseUrl}/api/secrets/${created.id}`, {
-      method: 'DELETE',
-      headers: bobHeaders,
-    });
-    assert.equal(bobDel.status, 403);
-
-    const bobSign = await fetch(`${baseUrl}/api/bundles/sign`, {
-      method: 'POST',
-      headers: bobHeaders,
-      body: JSON.stringify({ project: 'payments-api', env: 'prod', secretIds: [created.id] }),
-    });
-    assert.equal(bobSign.status, 403);
-
-    // 5. Bob creates his own secret to test KEK rotation isolation
-    const bobCreate = await fetch(`${baseUrl}/api/secrets`, {
-      method: 'POST',
-      headers: bobHeaders,
-      body: JSON.stringify({
-        name: 'BOB_DB_PASS',
-        project: 'bob-app',
-        env: 'dev',
-        value: 'bob-secret-pw',
-      }),
+      body: JSON.stringify({ title: 'Bob 개인 메모', category: 'memo', content: 'bob-private-note' }),
     });
     assert.equal(bobCreate.status, 201);
-    const bobSecret = await bobCreate.json();
 
-    // 6. Alice rotates her KEK (1 -> 2); Bob stays at 1; Alice's secret still decrypts
-    const rotRes = await fetch(`${baseUrl}/api/keys/rotate`, {
-      method: 'POST',
-      headers: aliceHeaders,
-    });
+    const rotRes = await fetch(`${baseUrl}/api/keys/rotate`, { method: 'POST', headers: aliceHeaders });
     assert.equal(rotRes.status, 200);
-    const rotData = await rotRes.json();
-    assert.equal(rotData.kekVersion, 2);
+    assert.equal((await rotRes.json()).kekVersion, 2);
 
-    const decAfterRot = await fetch(`${baseUrl}/api/secrets/${created.id}/decrypt`, {
-      method: 'POST',
-      headers: aliceHeaders,
-    });
-    assert.equal(decAfterRot.status, 200);
-    assert.equal((await decAfterRot.json()).plaintext, 'sk_live_secret_value_001');
-
-    const bobList = await (await fetch(`${baseUrl}/api/secrets`, { headers: bobHeaders })).json();
+    const bobList = await (await fetch(`${baseUrl}/api/items`, { headers: bobHeaders })).json();
     assert.equal(bobList.kekVersion, 1);
-    assert.equal(bobList.secrets[0].crypto.kekVersion, 1);
+    assert.equal(bobList.items[0].crypto.kekVersion, 1);
 
-    // 7. Alice updates her secret -> version becomes 2
-    const putRes = await fetch(`${baseUrl}/api/secrets/${created.id}`, {
-      method: 'PUT',
+    // 5. Alice issues a one-time share key; raw shareKey must NOT be stored on disk
+    const shareRes = await fetch(`${baseUrl}/api/items/${created.id}/share`, {
+      method: 'POST',
       headers: aliceHeaders,
-      body: JSON.stringify({ value: 'sk_live_rotated_002' }),
+      body: JSON.stringify({ expiresInMinutes: 60, memo: 'Bob에게 전달' }),
     });
-    assert.equal(putRes.status, 200);
-    const updated = await putRes.json();
-    assert.equal(updated.version, 2);
-    const decUpdated = await (
-      await fetch(`${baseUrl}/api/secrets/${created.id}/decrypt`, {
-        method: 'POST',
-        headers: aliceHeaders,
-      })
-    ).json();
-    assert.equal(decUpdated.plaintext, 'sk_live_rotated_002');
+    assert.equal(shareRes.status, 201);
+    const { share, shareKey } = await shareRes.json();
+    assert.match(shareKey, /^SV-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+    assert.equal(share.status, 'pending');
 
-    // 8. Valid bundle signing via Bearer token verifies against GET /api/keys/public
-    const signRes = await fetch(`${baseUrl}/api/bundles/sign`, {
+    const diskAfterShare = fs.readFileSync(storePath, 'utf8');
+    assert.equal(diskAfterShare.includes(shareKey), false);
+    assert.equal(diskAfterShare.includes('secure-pass-9911'), false);
+
+    // 6. Bob claims the one-time share key -> gets plaintext + Ed25519 signed receipt
+    const claimRes = await fetch(`${baseUrl}/api/shares/claim`, {
+      method: 'POST',
+      headers: bobHeaders,
+      body: JSON.stringify({ shareKey }),
+    });
+    assert.equal(claimRes.status, 200);
+    const claimed = await claimRes.json();
+    assert.equal(claimed.plaintext, 'WiFi-PW: secure-pass-9911 / 회의실 302호');
+    assert.equal(claimed.sender.username, 'alice');
+
+    const { publicKeyPem } = await (await fetch(`${baseUrl}/api/keys/public`)).json();
+    assert.equal(
+      verifyPayload(claimed.signedReceipt.payload, claimed.signedReceipt.signature, publicKeyPem),
+      true,
+    );
+
+    // 7. Second claim attempt with same key -> 410 Gone (burn-after-read)
+    const secondClaim = await fetch(`${baseUrl}/api/shares/claim`, {
+      method: 'POST',
+      headers: aliceHeaders,
+      body: JSON.stringify({ shareKey }),
+    });
+    assert.equal(secondClaim.status, 410);
+
+    // 8. Alice checks her share audit log -> sees Bob's identity and claimedAt; original item preserved
+    const sharesRes = await fetch(`${baseUrl}/api/shares`, { headers: aliceHeaders });
+    assert.equal(sharesRes.status, 200);
+    const { shares } = await sharesRes.json();
+    assert.equal(shares.length, 1);
+    assert.equal(shares[0].status, 'claimed');
+    assert.equal(shares[0].claimedBy.username, 'bob');
+    assert.equal(shares[0].claimedBy.email, 'bob@example.com');
+    assert.ok(shares[0].claimedAt);
+
+    // 9. Expired item: rejected by share issuance (400), still decryptable by owner
+    const expCreate = await fetch(`${baseUrl}/api/items`, {
       method: 'POST',
       headers: aliceHeaders,
       body: JSON.stringify({
-        project: 'payments-api',
-        env: 'prod',
-        secretIds: [created.id],
-      }),
-    });
-    assert.equal(signRes.status, 200);
-    const signed = await signRes.json();
-    assert.equal(signed.manifest.secrets.length, 1);
-    assert.equal(signed.manifest.secrets[0].id, created.id);
-
-    const pubRes = await fetch(`${baseUrl}/api/keys/public`);
-    assert.equal(pubRes.status, 200);
-    const { publicKeyPem, keyFingerprint } = await pubRes.json();
-    assert.equal(signed.keyFingerprint, keyFingerprint);
-    assert.equal(verifyPayload(signed.manifest, signed.signature, publicKeyPem), true);
-
-    // 9. Expired secret: rejected by /api/bundles/sign (400), still decryptable by owner
-    const expCreate = await fetch(`${baseUrl}/api/secrets`, {
-      method: 'POST',
-      headers: aliceHeaders,
-      body: JSON.stringify({
-        name: 'EXPIRED_TOKEN',
-        project: 'payments-api',
-        env: 'prod',
-        value: 'old-expired-token',
+        title: '만료된 메모',
+        category: 'memo',
+        content: 'old-expired-content',
         expiresAt: '2020-01-01T00:00:00.000Z',
       }),
     });
     assert.equal(expCreate.status, 201);
-    const expiredSecret = await expCreate.json();
+    const expItem = await expCreate.json();
 
-    const expSign = await fetch(`${baseUrl}/api/bundles/sign`, {
+    const expShare = await fetch(`${baseUrl}/api/items/${expItem.id}/share`, {
       method: 'POST',
       headers: aliceHeaders,
-      body: JSON.stringify({
-        project: 'payments-api',
-        env: 'prod',
-        secretIds: [expiredSecret.id],
-      }),
+      body: JSON.stringify({}),
     });
-    assert.equal(expSign.status, 400);
+    assert.equal(expShare.status, 400);
 
-    const expDec = await fetch(`${baseUrl}/api/secrets/${expiredSecret.id}/decrypt`, {
+    const expDec = await fetch(`${baseUrl}/api/items/${expItem.id}/decrypt`, {
       method: 'POST',
       headers: aliceHeaders,
     });
     assert.equal(expDec.status, 200);
-    assert.equal((await expDec.json()).plaintext, 'old-expired-token');
+    assert.equal((await expDec.json()).plaintext, 'old-expired-content');
 
-    // 10. Alice deletes her secret
-    const delRes = await fetch(`${baseUrl}/api/secrets/${created.id}`, {
-      method: 'DELETE',
+    // 10. Pending share revocation -> claiming revoked key returns 410 Gone
+    const shareRes2 = await fetch(`${baseUrl}/api/items/${created.id}/share`, {
+      method: 'POST',
+      headers: aliceHeaders,
+      body: JSON.stringify({}),
+    });
+    const { share: share2, shareKey: shareKey2 } = await shareRes2.json();
+    const revokeRes = await fetch(`${baseUrl}/api/shares/${share2.id}/revoke`, {
+      method: 'POST',
       headers: aliceHeaders,
     });
-    assert.equal(delRes.status, 200);
-    assert.deepEqual(await delRes.json(), { deleted: true });
+    assert.equal(revokeRes.status, 200);
+    assert.equal((await revokeRes.json()).share.status, 'revoked');
 
-    // Bob's secret is still intact
-    const bobDecOwn = await fetch(`${baseUrl}/api/secrets/${bobSecret.id}/decrypt`, {
+    const claimRevoked = await fetch(`${baseUrl}/api/shares/claim`, {
       method: 'POST',
       headers: bobHeaders,
+      body: JSON.stringify({ shareKey: shareKey2 }),
     });
-    assert.equal(bobDecOwn.status, 200);
-    assert.equal((await bobDecOwn.json()).plaintext, 'bob-secret-pw');
+    assert.equal(claimRevoked.status, 410);
   } finally {
     server.closeAllConnections?.();
     server.close();

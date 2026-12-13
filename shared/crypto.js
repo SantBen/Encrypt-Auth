@@ -105,6 +105,58 @@ export function sha256Hex(str) {
   return crypto.createHash('sha256').update(String(str), 'utf8').digest('hex');
 }
 
+export function normalizeShareKey(shareKey) {
+  return String(shareKey || '').trim().toUpperCase();
+}
+
+export function generateShareKey() {
+  const hex = crypto.randomBytes(8).toString('hex').toUpperCase();
+  return `SV-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
+}
+
+export function hashShareKey(shareKey) {
+  return sha256Hex(`share-key:${normalizeShareKey(shareKey)}`);
+}
+
+function deriveShareEncryptionKey(shareKey, shareId) {
+  const normalized = normalizeShareKey(shareKey);
+  const salt = Buffer.from(`secret-vault:share:${shareId}`, 'utf8');
+  const info = Buffer.from('AES-256-GCM-ONETIME-SHARE', 'utf8');
+  return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(normalized, 'utf8'), salt, info, 32));
+}
+
+export function encryptWithShareKey(plaintext, shareKey, shareId) {
+  const key = deriveShareEncryptionKey(shareKey, shareId);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([
+    cipher.update(Buffer.from(String(plaintext), 'utf8')),
+    cipher.final(),
+  ]);
+  const authTag = cipher.getAuthTag();
+  return {
+    alg: 'AES-256-GCM',
+    iv: iv.toString('base64'),
+    ciphertext: ciphertext.toString('base64'),
+    authTag: authTag.toString('base64'),
+  };
+}
+
+export function decryptWithShareKey(shareCrypto, shareKey, shareId) {
+  const key = deriveShareEncryptionKey(shareKey, shareId);
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    key,
+    Buffer.from(shareCrypto.iv, 'base64'),
+  );
+  decipher.setAuthTag(Buffer.from(shareCrypto.authTag, 'base64'));
+  const plaintext = Buffer.concat([
+    decipher.update(Buffer.from(shareCrypto.ciphertext, 'base64')),
+    decipher.final(),
+  ]);
+  return plaintext.toString('utf8');
+}
+
 export function loadOrCreateSigningKeypair(keyFilePath) {
   if (fs.existsSync(keyFilePath)) {
     const parsed = JSON.parse(fs.readFileSync(keyFilePath, 'utf8'));

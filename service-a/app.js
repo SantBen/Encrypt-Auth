@@ -11,23 +11,27 @@ import {
   loadOrCreateSigningKeypair,
   signPayload,
   sha256Hex,
+  generateShareKey,
+  hashShareKey,
+  normalizeShareKey,
+  encryptWithShareKey,
+  decryptWithShareKey,
 } from '../shared/crypto.js';
 import { createVaultStore } from './store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const VALID_ENVS = new Set(['dev', 'staging', 'prod']);
+const VALID_CATEGORIES = new Set(['message', 'memo', 'credential', 'document']);
 
-function buildSecretSignaturePayload(secret) {
+function buildItemSignaturePayload(item) {
   return {
-    id: secret.id,
-    ownerSub: secret.ownerSub,
-    name: secret.name,
-    project: secret.project,
-    env: secret.env,
-    version: secret.version,
-    expiresAt: secret.expiresAt,
-    ciphertextSha256: sha256Hex(secret.crypto.ciphertext),
-    kekVersion: secret.crypto.kekVersion,
+    id: item.id,
+    ownerSub: item.ownerSub,
+    title: item.title,
+    category: item.category,
+    version: item.version,
+    expiresAt: item.expiresAt,
+    ciphertextSha256: sha256Hex(item.crypto.ciphertext),
+    kekVersion: item.crypto.kekVersion,
   };
 }
 
@@ -35,6 +39,31 @@ function isExpired(expiresAt) {
   if (!expiresAt) return false;
   const ts = Date.parse(expiresAt);
   return !Number.isNaN(ts) && ts < Date.now();
+}
+
+function computeShareStatus(share) {
+  if (share.status === 'claimed') return 'claimed';
+  if (share.status === 'revoked') return 'revoked';
+  if (isExpired(share.expiresAt)) return 'expired';
+  return 'pending';
+}
+
+function sanitizeShareForOwner(share) {
+  const effectiveStatus = computeShareStatus(share);
+  return {
+    id: share.id,
+    itemId: share.itemId,
+    itemTitle: share.itemTitle,
+    category: share.category,
+    keyHint: share.keyHint,
+    memo: share.memo || '',
+    status: effectiveStatus,
+    createdAt: share.createdAt,
+    expiresAt: share.expiresAt,
+    claimedAt: share.claimedAt || null,
+    claimedBy: share.claimedBy || null,
+    revokedAt: share.revokedAt || null,
+  };
 }
 
 export function createServiceAApp({
@@ -67,7 +96,7 @@ export function createServiceAApp({
 
   oidcClient.mountAuthRoutes(app, {
     serviceName: 'SecretVault',
-    peerServiceName: 'DeployBoard',
+    peerServiceName: 'SecretDrop',
     peerServiceUrl,
   });
 
@@ -107,47 +136,60 @@ export function createServiceAApp({
     });
   });
 
-  app.get('/api/secrets', oidcClient.requireAuthOrBearer, (req, res) => {
+  // List owner's encrypted items with attached share summaries
+  app.get('/api/items', oidcClient.requireAuthOrBearer, (req, res) => {
     const ownerSub = req.authUser.sub;
     const data = store.read();
     const kekVersion = data.kekVersions[ownerSub] || 1;
-    const secrets = data.secrets
-      .filter((s) => s.ownerSub === ownerSub)
-      .map((s) => ({
-        ...s,
-        expired: isExpired(s.expiresAt),
+    const ownerShares = data.shares
+      .filter((sh) => sh.ownerSub === ownerSub)
+      .map(sanitizeShareForOwner);
+
+    const items = data.items
+      .filter((item) => item.ownerSub === ownerSub)
+      .map((item) => ({
+        ...item,
+        expired: isExpired(item.expiresAt),
+        shares: ownerShares.filter((sh) => sh.itemId === item.id),
       }));
-    res.json({ kekVersion, secrets });
+
+    res.json({ kekVersion, items });
   });
 
-  app.post('/api/secrets', oidcClient.requireAuthOrBearer, (req, res) => {
+  // Create encrypted item (message, memo, credential, document)
+  app.post('/api/items', oidcClient.requireAuthOrBearer, (req, res) => {
     const owner = req.authUser;
-    const { name, project, env = 'dev', description = '', value, expiresAt = null } = req.body || {};
-    if (!name || !String(name).trim()) {
-      return res.status(400).json({ error: 'Secret name is required' });
+    const {
+      title,
+      category = 'message',
+      content,
+      note = '',
+      expiresAt = null,
+    } = req.body || {};
+
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ error: '제목(title)을 입력하세요.' });
     }
-    if (!project || !String(project).trim()) {
-      return res.status(400).json({ error: 'Project name is required' });
+    if (content === undefined || content === null || String(content).length === 0) {
+      return res.status(400).json({ error: '암호화할 내용(content)을 입력하세요.' });
     }
-    if (value === undefined || value === null || String(value).length === 0) {
-      return res.status(400).json({ error: 'Secret value is required' });
-    }
-    const normalizedEnv = VALID_ENVS.has(env) ? env : 'dev';
+
+    const normalizedCategory = VALID_CATEGORIES.has(category) ? category : 'message';
     const normalizedExpires = expiresAt ? new Date(expiresAt).toISOString() : null;
 
     const data = store.read();
     const kekVersion = data.kekVersions[owner.sub] || 1;
-    const cryptoBlob = encryptSecret(String(value), masterKey, owner.sub, kekVersion);
+    const cryptoBlob = encryptSecret(String(content), masterKey, owner.sub, kekVersion);
     const now = new Date().toISOString();
 
-    const secret = {
-      id: `sec_${crypto.randomBytes(6).toString('hex')}`,
+    const item = {
+      id: `itm_${crypto.randomBytes(6).toString('hex')}`,
       ownerSub: owner.sub,
-      ownerEmail: owner.email || owner.preferred_username || '',
-      name: String(name).trim(),
-      project: String(project).trim(),
-      env: normalizedEnv,
-      description: String(description || '').trim(),
+      ownerName: owner.preferred_username || owner.name || owner.email || 'user',
+      ownerEmail: owner.email || '',
+      title: String(title).trim(),
+      category: normalizedCategory,
+      note: String(note || '').trim(),
       version: 1,
       expiresAt: normalizedExpires,
       createdAt: now,
@@ -156,89 +198,101 @@ export function createServiceAApp({
       keyFingerprint: signingKey.keyFingerprint,
       signature: '',
     };
-    secret.signature = signPayload(buildSecretSignaturePayload(secret), signingKey.privateKeyPem);
+    item.signature = signPayload(buildItemSignaturePayload(item), signingKey.privateKeyPem);
 
-    data.secrets.unshift(secret);
+    data.items.unshift(item);
     store.write(data);
-    return res.status(201).json({ ...secret, expired: isExpired(secret.expiresAt) });
+    return res.status(201).json({ ...item, expired: isExpired(item.expiresAt), shares: [] });
   });
 
-  app.put('/api/secrets/:id', oidcClient.requireAuthOrBearer, (req, res) => {
+  // Update owner's item
+  app.put('/api/items/:id', oidcClient.requireAuthOrBearer, (req, res) => {
     const owner = req.authUser;
     const data = store.read();
-    const idx = data.secrets.findIndex((s) => s.id === req.params.id);
+    const idx = data.items.findIndex((i) => i.id === req.params.id);
     if (idx === -1) {
-      return res.status(404).json({ error: 'Secret not found' });
+      return res.status(404).json({ error: '항목을 찾을 수 없습니다.' });
     }
-    const existing = data.secrets[idx];
+    const existing = data.items[idx];
     if (existing.ownerSub !== owner.sub) {
-      return res.status(403).json({ error: 'Forbidden: only the owner can modify this secret' });
+      return res.status(403).json({ error: 'Forbidden: 소유자만 수정할 수 있습니다.' });
     }
 
-    const { name, project, env, description, value, expiresAt } = req.body || {};
+    const { title, category, note, content, expiresAt } = req.body || {};
     const kekVersion = data.kekVersions[owner.sub] || 1;
 
-    if (name !== undefined && String(name).trim()) existing.name = String(name).trim();
-    if (project !== undefined && String(project).trim()) existing.project = String(project).trim();
-    if (env !== undefined && VALID_ENVS.has(env)) existing.env = env;
-    if (description !== undefined) existing.description = String(description).trim();
+    if (title !== undefined && String(title).trim()) existing.title = String(title).trim();
+    if (category !== undefined && VALID_CATEGORIES.has(category)) existing.category = category;
+    if (note !== undefined) existing.note = String(note).trim();
     if (expiresAt !== undefined) {
       existing.expiresAt = expiresAt ? new Date(expiresAt).toISOString() : null;
     }
-
-    if (value !== undefined && String(value).length > 0) {
-      existing.crypto = encryptSecret(String(value), masterKey, owner.sub, kekVersion);
+    if (content !== undefined && String(content).length > 0) {
+      existing.crypto = encryptSecret(String(content), masterKey, owner.sub, kekVersion);
     }
 
     existing.version += 1;
     existing.updatedAt = new Date().toISOString();
     existing.keyFingerprint = signingKey.keyFingerprint;
-    existing.signature = signPayload(buildSecretSignaturePayload(existing), signingKey.privateKeyPem);
+    existing.signature = signPayload(buildItemSignaturePayload(existing), signingKey.privateKeyPem);
 
-    data.secrets[idx] = existing;
+    data.items[idx] = existing;
     store.write(data);
     return res.json({ ...existing, expired: isExpired(existing.expiresAt) });
   });
 
-  app.post('/api/secrets/:id/decrypt', oidcClient.requireAuthOrBearer, (req, res) => {
+  // Owner-only decrypt
+  app.post('/api/items/:id/decrypt', oidcClient.requireAuthOrBearer, (req, res) => {
     const owner = req.authUser;
     const data = store.read();
-    const secret = data.secrets.find((s) => s.id === req.params.id);
-    if (!secret) {
-      return res.status(404).json({ error: 'Secret not found' });
+    const item = data.items.find((i) => i.id === req.params.id);
+    if (!item) {
+      return res.status(404).json({ error: '항목을 찾을 수 없습니다.' });
     }
-    if (secret.ownerSub !== owner.sub) {
-      return res.status(403).json({ error: 'Forbidden: only the owner can decrypt this secret' });
+    if (item.ownerSub !== owner.sub) {
+      return res.status(403).json({ error: 'Forbidden: 소유자만 복호화할 수 있습니다.' });
     }
     try {
-      const plaintext = decryptSecret(secret.crypto, masterKey, owner.sub);
+      const plaintext = decryptSecret(item.crypto, masterKey, owner.sub);
       return res.json({
-        id: secret.id,
-        name: secret.name,
+        id: item.id,
+        title: item.title,
         plaintext,
-        kekVersion: secret.crypto.kekVersion,
-        version: secret.version,
+        kekVersion: item.crypto.kekVersion,
+        version: item.version,
       });
     } catch {
-      return res.status(500).json({ error: 'Decryption failed (integrity or key mismatch)' });
+      return res.status(500).json({ error: '복호화에 실패했습니다 (무결성 또는 키 불일치).' });
     }
   });
 
-  app.delete('/api/secrets/:id', oidcClient.requireAuthOrBearer, (req, res) => {
+  // Owner-only delete (revokes any pending shares for this item)
+  app.delete('/api/items/:id', oidcClient.requireAuthOrBearer, (req, res) => {
     const owner = req.authUser;
     const data = store.read();
-    const idx = data.secrets.findIndex((s) => s.id === req.params.id);
+    const idx = data.items.findIndex((i) => i.id === req.params.id);
     if (idx === -1) {
-      return res.status(404).json({ error: 'Secret not found' });
+      return res.status(404).json({ error: '항목을 찾을 수 없습니다.' });
     }
-    if (data.secrets[idx].ownerSub !== owner.sub) {
-      return res.status(403).json({ error: 'Forbidden: only the owner can delete this secret' });
+    if (data.items[idx].ownerSub !== owner.sub) {
+      return res.status(403).json({ error: 'Forbidden: 소유자만 삭제할 수 있습니다.' });
     }
-    data.secrets.splice(idx, 1);
+
+    const now = new Date().toISOString();
+    for (const sh of data.shares) {
+      if (sh.itemId === req.params.id && sh.status === 'pending') {
+        sh.status = 'revoked';
+        sh.crypto = null;
+        sh.revokedAt = now;
+      }
+    }
+
+    data.items.splice(idx, 1);
     store.write(data);
     return res.json({ deleted: true });
   });
 
+  // Per-user KEK rotation
   app.post('/api/keys/rotate', oidcClient.requireAuthOrBearer, (req, res) => {
     const owner = req.authUser;
     const data = store.read();
@@ -246,11 +300,11 @@ export function createServiceAApp({
     data.kekVersions[owner.sub] = nextVersion;
 
     let rotatedCount = 0;
-    for (const secret of data.secrets) {
-      if (secret.ownerSub !== owner.sub) continue;
-      secret.crypto = rotateWrappedDek(secret.crypto, masterKey, owner.sub, nextVersion);
-      secret.updatedAt = new Date().toISOString();
-      secret.signature = signPayload(buildSecretSignaturePayload(secret), signingKey.privateKeyPem);
+    for (const item of data.items) {
+      if (item.ownerSub !== owner.sub) continue;
+      item.crypto = rotateWrappedDek(item.crypto, masterKey, owner.sub, nextVersion);
+      item.updatedAt = new Date().toISOString();
+      item.signature = signPayload(buildItemSignaturePayload(item), signingKey.privateKeyPem);
       rotatedCount += 1;
     }
 
@@ -258,51 +312,197 @@ export function createServiceAApp({
     return res.json({ kekVersion: nextVersion, rotatedCount });
   });
 
-  app.post('/api/bundles/sign', oidcClient.requireAuthOrBearer, (req, res) => {
-    const owner = req.authUser;
-    const { project, env, secretIds } = req.body || {};
-    if (!Array.isArray(secretIds) || secretIds.length === 0) {
-      return res.status(400).json({ error: 'secretIds must be a non-empty array' });
-    }
-
+  // List owner's issued shares & delivery audit trail
+  app.get('/api/shares', oidcClient.requireAuthOrBearer, (req, res) => {
+    const ownerSub = req.authUser.sub;
     const data = store.read();
-    const selected = [];
-    for (const id of secretIds) {
-      const secret = data.secrets.find((s) => s.id === id);
-      if (!secret) {
-        return res.status(404).json({ error: `Secret not found: ${id}` });
-      }
-      if (secret.ownerSub !== owner.sub) {
-        return res.status(403).json({ error: `Forbidden: secret ${id} belongs to another user` });
-      }
-      if (isExpired(secret.expiresAt)) {
-        return res.status(400).json({
-          error: `Expired secret cannot be bound to a release: ${secret.name}`,
-          secretId: secret.id,
-        });
-      }
-      selected.push(secret);
+    const shares = data.shares
+      .filter((sh) => sh.ownerSub === ownerSub)
+      .map(sanitizeShareForOwner);
+    return res.json({ shares });
+  });
+
+  // Issue a one-time share key for an item (owner-only)
+  app.post('/api/items/:id/share', oidcClient.requireAuthOrBearer, (req, res) => {
+    const owner = req.authUser;
+    const data = store.read();
+    const item = data.items.find((i) => i.id === req.params.id);
+    if (!item) {
+      return res.status(404).json({ error: '항목을 찾을 수 없습니다.' });
+    }
+    if (item.ownerSub !== owner.sub) {
+      return res.status(403).json({ error: 'Forbidden: 소유자만 공유 키를 발급할 수 있습니다.' });
+    }
+    if (isExpired(item.expiresAt)) {
+      return res.status(400).json({
+        error: '만료된 항목은 공유 키를 발급할 수 없습니다.',
+        itemId: item.id,
+      });
     }
 
-    const manifest = {
-      bundleId: `bnd_${crypto.randomBytes(6).toString('hex')}`,
+    const { expiresInMinutes = 60, memo = '' } = req.body || {};
+    const minutes = Number(expiresInMinutes);
+    const shareExpiresAt =
+      Number.isFinite(minutes) && minutes > 0
+        ? new Date(Date.now() + minutes * 60_000).toISOString()
+        : null;
+
+    let plaintext;
+    try {
+      plaintext = decryptSecret(item.crypto, masterKey, owner.sub);
+    } catch {
+      return res.status(500).json({ error: '원본 항목 복호화에 실패했습니다.' });
+    }
+
+    const shareId = `shr_${crypto.randomBytes(6).toString('hex')}`;
+    const shareKey = generateShareKey();
+    const shareCrypto = encryptWithShareKey(plaintext, shareKey, shareId);
+    const now = new Date().toISOString();
+
+    const shareRecord = {
+      id: shareId,
+      itemId: item.id,
+      itemTitle: item.title,
+      category: item.category,
       ownerSub: owner.sub,
-      project: String(project || selected[0].project),
-      env: String(env || selected[0].env),
-      issuedAt: new Date().toISOString(),
-      secrets: selected.map((s) => ({
-        id: s.id,
-        name: s.name,
-        version: s.version,
-        ciphertextSha256: sha256Hex(s.crypto.ciphertext),
-      })),
+      ownerName: owner.preferred_username || owner.name || owner.email || 'user',
+      ownerEmail: owner.email || '',
+      memo: String(memo || '').trim(),
+      keyHash: hashShareKey(shareKey),
+      keyHint: `${shareKey.slice(0, 7)}-••••`,
+      crypto: shareCrypto,
+      status: 'pending',
+      createdAt: now,
+      expiresAt: shareExpiresAt,
+      claimedAt: null,
+      claimedBy: null,
+      revokedAt: null,
     };
 
-    const signature = signPayload(manifest, signingKey.privateKeyPem);
+    data.shares.unshift(shareRecord);
+    store.write(data);
+
+    return res.status(201).json({
+      share: sanitizeShareForOwner(shareRecord),
+      shareKey, // Returned ONCE on issuance; never stored in plaintext
+    });
+  });
+
+  // Revoke a pending one-time share key (owner-only)
+  app.post('/api/shares/:shareId/revoke', oidcClient.requireAuthOrBearer, (req, res) => {
+    const owner = req.authUser;
+    const data = store.read();
+    const share = data.shares.find((sh) => sh.id === req.params.shareId);
+    if (!share) {
+      return res.status(404).json({ error: '공유 키를 찾을 수 없습니다.' });
+    }
+    if (share.ownerSub !== owner.sub) {
+      return res.status(403).json({ error: 'Forbidden: 발급자만 공유 키를 폐기할 수 있습니다.' });
+    }
+    if (share.status === 'claimed') {
+      return res.status(409).json({ error: '이미 열람되어 소진된 키는 폐기할 수 없습니다.' });
+    }
+
+    share.status = 'revoked';
+    share.crypto = null;
+    share.revokedAt = new Date().toISOString();
+    store.write(data);
+
+    return res.json({ share: sanitizeShareForOwner(share) });
+  });
+
+  // One-time claim via shareKey (called by Service B with recipient's Bearer token)
+  app.post('/api/shares/claim', oidcClient.requireAuthOrBearer, (req, res) => {
+    const claimer = req.authUser;
+    const rawKey = req.body?.shareKey;
+    const normalized = normalizeShareKey(rawKey);
+    if (!normalized) {
+      return res.status(400).json({ error: '공유 키(shareKey)를 입력하세요.' });
+    }
+
+    const keyHash = hashShareKey(normalized);
+    const data = store.read();
+    const share = data.shares.find((sh) => sh.keyHash === keyHash);
+    if (!share) {
+      return res.status(404).json({ error: '유효하지 않은 공유 키입니다.' });
+    }
+
+    const effectiveStatus = computeShareStatus(share);
+    if (effectiveStatus === 'claimed') {
+      return res.status(410).json({
+        error: '이미 1회 열람되어 소진된 공유 키입니다.',
+        status: 'claimed',
+      });
+    }
+    if (effectiveStatus === 'revoked') {
+      return res.status(410).json({
+        error: '작성자가 폐기한 공유 키입니다.',
+        status: 'revoked',
+      });
+    }
+    if (effectiveStatus === 'expired') {
+      return res.status(410).json({
+        error: '유효기간이 만료된 공유 키입니다.',
+        status: 'expired',
+      });
+    }
+
+    let plaintext;
+    try {
+      plaintext = decryptWithShareKey(share.crypto, normalized, share.id);
+    } catch {
+      return res.status(400).json({ error: '공유 키 복호화에 실패했습니다.' });
+    }
+
+    const now = new Date().toISOString();
+    const recipientInfo = {
+      sub: claimer.sub,
+      username: claimer.preferred_username || claimer.name || claimer.email || 'user',
+      email: claimer.email || '',
+    };
+
+    // Burn-after-read: wipe share ciphertext and record recipient audit info
+    share.status = 'claimed';
+    share.crypto = null;
+    share.claimedAt = now;
+    share.claimedBy = recipientInfo;
+
+    const deliveryPayload = {
+      shareId: share.id,
+      itemId: share.itemId,
+      title: share.itemTitle,
+      category: share.category,
+      senderSub: share.ownerSub,
+      senderName: share.ownerName,
+      senderEmail: share.ownerEmail,
+      recipientSub: recipientInfo.sub,
+      recipientName: recipientInfo.username,
+      recipientEmail: recipientInfo.email,
+      claimedAt: now,
+      plaintextSha256: sha256Hex(plaintext),
+    };
+    const signature = signPayload(deliveryPayload, signingKey.privateKeyPem);
+
+    store.write(data);
+
     return res.json({
-      manifest,
-      signature,
-      keyFingerprint: signingKey.keyFingerprint,
+      shareId: share.id,
+      itemId: share.itemId,
+      title: share.itemTitle,
+      category: share.category,
+      memo: share.memo || '',
+      plaintext,
+      sender: {
+        sub: share.ownerSub,
+        username: share.ownerName,
+        email: share.ownerEmail,
+      },
+      claimedAt: now,
+      signedReceipt: {
+        payload: deliveryPayload,
+        signature,
+        keyFingerprint: signingKey.keyFingerprint,
+      },
     });
   });
 

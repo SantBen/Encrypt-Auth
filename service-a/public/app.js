@@ -1,14 +1,30 @@
+const CAT_LABELS = {
+  message: '메시지',
+  memo: '메모',
+  credential: '계정·키',
+  document: '문서',
+};
+
+const SHARE_STATUS_LABELS = {
+  pending: '대기중',
+  claimed: '수령완료',
+  revoked: '폐기됨',
+  expired: '만료됨',
+};
+
 const state = {
   me: null,
   kekVersion: 1,
-  secrets: [],
-  envFilter: 'all',
+  items: [],
+  shares: [],
+  categoryFilter: 'all',
   search: '',
   createOpen: false,
-  createEnv: 'dev',
+  createCategory: 'message',
   createExpiresAt: null,
   editingId: null,
   decryptedMap: new Map(),
+  issuedKeyMap: new Map(), // itemId -> { shareKey, shareId }
   justLandedId: null,
 };
 
@@ -18,10 +34,12 @@ const els = {
   kekVersionBadge: document.getElementById('kekVersionBadge'),
   keyFingerprintBadge: document.getElementById('keyFingerprintBadge'),
   rotateKekBtn: document.getElementById('rotateKekBtn'),
-  envFilters: document.getElementById('envFilters'),
+  categoryFilters: document.getElementById('categoryFilters'),
   searchInput: document.getElementById('searchInput'),
   statTotal: document.getElementById('statTotal'),
-  statExpired: document.getElementById('statExpired'),
+  statClaimed: document.getElementById('statClaimed'),
+  refreshSharesBtn: document.getElementById('refreshSharesBtn'),
+  sharesAuditList: document.getElementById('sharesAuditList'),
   oidcIdp: document.getElementById('oidcIdp'),
   oidcSub: document.getElementById('oidcSub'),
   oidcClaimsPre: document.getElementById('oidcClaimsPre'),
@@ -29,15 +47,15 @@ const els = {
   toggleCreateBtn: document.getElementById('toggleCreateBtn'),
   inlineCreateWrap: document.getElementById('inlineCreateWrap'),
   createForm: document.getElementById('createForm'),
-  newName: document.getElementById('newName'),
-  newValue: document.getElementById('newValue'),
-  newProject: document.getElementById('newProject'),
-  createEnvGroup: document.getElementById('createEnvGroup'),
+  newTitle: document.getElementById('newTitle'),
+  newContent: document.getElementById('newContent'),
+  newNote: document.getElementById('newNote'),
+  createCatGroup: document.getElementById('createCatGroup'),
   createExpiryBtn: document.getElementById('createExpiryBtn'),
   createExpiryLabel: document.getElementById('createExpiryLabel'),
   createExpiryPopover: document.getElementById('createExpiryPopover'),
   cancelCreateBtn: document.getElementById('cancelCreateBtn'),
-  secretsList: document.getElementById('secretsList'),
+  itemsList: document.getElementById('itemsList'),
   toast: document.getElementById('toast'),
 };
 
@@ -46,7 +64,7 @@ function showToast(msg) {
   els.toast.textContent = msg;
   els.toast.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2000);
+  toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2200);
 }
 
 function escapeHtml(str) {
@@ -62,6 +80,12 @@ function formatShortDate(iso) {
   if (!iso) return '만료 없음';
   const d = new Date(iso);
   return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 async function api(url, options = {}) {
@@ -89,6 +113,9 @@ document.querySelectorAll('.folder-tab').forEach((tab) => {
     tab.classList.add('active');
     tab.setAttribute('aria-selected', 'true');
     document.getElementById(`pane-${tab.dataset.tab}`).classList.add('active');
+    if (tab.dataset.tab === 'shares') {
+      loadVault().catch(() => {});
+    }
   });
 });
 
@@ -99,7 +126,7 @@ function setCreateOpen(open) {
   els.inlineCreateWrap.classList.toggle('open', open);
   els.inlineCreateWrap.setAttribute('aria-hidden', String(!open));
   if (open) {
-    setTimeout(() => els.newName.focus(), 60);
+    setTimeout(() => els.newTitle.focus(), 60);
   } else {
     els.createExpiryPopover.classList.remove('open');
   }
@@ -108,12 +135,11 @@ function setCreateOpen(open) {
 els.toggleCreateBtn.addEventListener('click', () => setCreateOpen(!state.createOpen));
 els.cancelCreateBtn.addEventListener('click', () => setCreateOpen(false));
 
-// Keyboard shortcuts: N to open create, Esc to close
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (state.editingId) {
       state.editingId = null;
-      renderSecrets();
+      renderItems();
       return;
     }
     if (state.createOpen) setCreateOpen(false);
@@ -127,12 +153,12 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Create env pills
-els.createEnvGroup.addEventListener('click', (e) => {
+// Category pills in create form
+els.createCatGroup.addEventListener('click', (e) => {
   const btn = e.target.closest('.env-pill');
   if (!btn) return;
-  state.createEnv = btn.dataset.env;
-  els.createEnvGroup.querySelectorAll('.env-pill').forEach((b) =>
+  state.createCategory = btn.dataset.cat;
+  els.createCatGroup.querySelectorAll('.env-pill').forEach((b) =>
     b.classList.toggle('active', b === btn),
   );
 });
@@ -167,48 +193,54 @@ document.addEventListener('click', (e) => {
   }
 });
 
-// Create Secret Submit
+// Create Item Submit
 els.createForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    const created = await api('/api/secrets', {
+    const created = await api('/api/items', {
       method: 'POST',
       body: JSON.stringify({
-        name: els.newName.value.trim(),
-        value: els.newValue.value,
-        project: els.newProject.value.trim() || 'default',
-        env: state.createEnv,
+        title: els.newTitle.value.trim(),
+        content: els.newContent.value,
+        category: state.createCategory,
+        note: els.newNote.value.trim(),
         expiresAt: state.createExpiresAt,
       }),
     });
     state.justLandedId = created.id;
-    els.newName.value = '';
-    els.newValue.value = '';
+    els.newTitle.value = '';
+    els.newContent.value = '';
+    els.newNote.value = '';
     state.createExpiresAt = null;
     els.createExpiryLabel.textContent = '만료 없음';
     els.createExpiryBtn.classList.add('dashed');
     setCreateOpen(false);
-    await loadSecrets();
-    showToast(`${created.name} 암호화 저장됨`);
+    await loadVault();
+    showToast(`"${created.title}" 암호화 저장됨`);
   } catch (err) {
     showToast(`오류: ${err.message}`);
   }
 });
 
 // Sidebar Filters
-els.envFilters.addEventListener('click', (e) => {
+els.categoryFilters.addEventListener('click', (e) => {
   const chip = e.target.closest('.filter-chip');
   if (!chip) return;
-  state.envFilter = chip.dataset.env;
-  els.envFilters.querySelectorAll('.filter-chip').forEach((c) =>
+  state.categoryFilter = chip.dataset.cat;
+  els.categoryFilters.querySelectorAll('.filter-chip').forEach((c) =>
     c.classList.toggle('active', c === chip),
   );
-  renderSecrets();
+  renderItems();
 });
 
 els.searchInput.addEventListener('input', () => {
   state.search = els.searchInput.value.trim().toLowerCase();
-  renderSecrets();
+  renderItems();
+});
+
+els.refreshSharesBtn.addEventListener('click', async () => {
+  await loadVault();
+  showToast('전달 이력 갱신됨');
 });
 
 // Rotate KEK
@@ -217,65 +249,116 @@ els.rotateKekBtn.addEventListener('click', async () => {
     const res = await api('/api/keys/rotate', { method: 'POST' });
     state.kekVersion = res.kekVersion;
     els.kekVersionBadge.textContent = `v${res.kekVersion}`;
-    await loadSecrets();
+    await loadVault();
     showToast(`KEK v${res.kekVersion} 로테이션 완료 (${res.rotatedCount}건 재래핑)`);
   } catch (err) {
     showToast(`로테이션 실패: ${err.message}`);
   }
 });
 
-function renderSecrets() {
-  const filtered = state.secrets.filter((s) => {
-    if (state.envFilter !== 'all' && s.env !== state.envFilter) return false;
+function renderSharesAudit() {
+  if (state.shares.length === 0) {
+    els.sharesAuditList.innerHTML = `<div class="audit-empty">발급된 일회성 공유 키가 없습니다.</div>`;
+    return;
+  }
+
+  els.sharesAuditList.innerHTML = state.shares
+    .map((sh) => {
+      const statusLabel = SHARE_STATUS_LABELS[sh.status] || sh.status;
+      const recipientLine =
+        sh.status === 'claimed' && sh.claimedBy
+          ? `<div class="audit-recipient">수령자: <strong>${escapeHtml(sh.claimedBy.username)}</strong>${sh.claimedBy.email ? ` (${escapeHtml(sh.claimedBy.email)})` : ''} · ${formatDateTime(sh.claimedAt)}</div>`
+          : `<div class="audit-recipient muted">발급: ${formatDateTime(sh.createdAt)}</div>`;
+      const revokeBtn =
+        sh.status === 'pending'
+          ? `<button type="button" class="mini-revoke-btn" data-revoke-id="${escapeHtml(sh.id)}">폐기</button>`
+          : '';
+
+      return `
+        <div class="audit-row status-${escapeHtml(sh.status)}">
+          <div class="audit-top">
+            <span class="audit-title">${escapeHtml(sh.itemTitle)}</span>
+            <span class="share-pill ${escapeHtml(sh.status)}">${statusLabel}</span>
+          </div>
+          <div class="audit-mid">
+            <span class="mono-val muted">${escapeHtml(sh.keyHint)}</span>
+            ${revokeBtn}
+          </div>
+          ${recipientLine}
+        </div>
+      `;
+    })
+    .join('');
+}
+
+els.sharesAuditList.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-revoke-id]');
+  if (!btn) return;
+  try {
+    await api(`/api/shares/${btn.dataset.revokeId}/revoke`, { method: 'POST' });
+    await loadVault();
+    showToast('미사용 공유 키가 폐기되었습니다');
+  } catch (err) {
+    showToast(`폐기 실패: ${err.message}`);
+  }
+});
+
+function renderItems() {
+  const filtered = state.items.filter((item) => {
+    if (state.categoryFilter !== 'all' && item.category !== state.categoryFilter) return false;
     if (state.search) {
-      const hay = `${s.name} ${s.project} ${s.env}`.toLowerCase();
+      const hay = `${item.title} ${item.note} ${item.category}`.toLowerCase();
       if (!hay.includes(state.search)) return false;
     }
     return true;
   });
 
   els.visibleCount.textContent = String(filtered.length);
-  els.statTotal.textContent = String(state.secrets.length);
-  els.statExpired.textContent = String(state.secrets.filter((s) => s.expired).length);
+  els.statTotal.textContent = String(state.items.length);
+  els.statClaimed.textContent = String(state.shares.filter((sh) => sh.status === 'claimed').length);
 
   if (filtered.length === 0) {
-    els.secretsList.innerHTML = `<div class="empty-state">저장된 시크릿이 없습니다. 우측 상단 + 버튼 또는 N 키로 추가하세요.</div>`;
+    els.itemsList.innerHTML = `<div class="empty-state">저장된 데이터가 없습니다. 우측 상단 + 버튼 또는 N 키로 암호화 항목을 추가하세요.</div>`;
     return;
   }
 
-  els.secretsList.innerHTML = '';
-  for (const secret of filtered) {
+  els.itemsList.innerHTML = '';
+  for (const item of filtered) {
     const card = document.createElement('article');
-    const isEditing = state.editingId === secret.id;
-    const decryptedVal = state.decryptedMap.get(secret.id);
+    const isEditing = state.editingId === item.id;
+    const decryptedVal = state.decryptedMap.get(item.id);
+    const issuedKey = state.issuedKeyMap.get(item.id);
+    const itemShares = item.shares || [];
+    const latestClaimed = itemShares.find((sh) => sh.status === 'claimed');
+    const pendingCount = itemShares.filter((sh) => sh.status === 'pending').length;
 
     card.className = 'secret-card';
-    if (!secret.expiresAt) card.classList.add('no-expiry');
-    if (secret.expired) card.classList.add('expired');
-    if (isEditing || decryptedVal) card.classList.add('expanded');
-    if (state.justLandedId === secret.id) {
+    if (!item.expiresAt) card.classList.add('no-expiry');
+    if (item.expired) card.classList.add('expired');
+    if (isEditing || decryptedVal || issuedKey) card.classList.add('expanded');
+    if (state.justLandedId === item.id) {
       card.classList.add('landing');
       state.justLandedId = null;
     }
 
     if (isEditing) {
       card.innerHTML = `
-        <form class="inline-form" style="border:none;padding:0;background:transparent" data-edit-id="${escapeHtml(secret.id)}">
+        <form class="inline-form" style="border:none;padding:0;background:transparent" data-edit-id="${escapeHtml(item.id)}">
           <div class="inline-row-1">
-            <input name="name" class="inline-input" value="${escapeHtml(secret.name)}" required />
-            <input name="value" class="inline-input" type="password" placeholder="새 시크릿 값 (비워두면 유지)" />
+            <input name="title" class="inline-input" value="${escapeHtml(item.title)}" required />
+            <input name="content" class="inline-input" type="text" placeholder="새 내용 (비워두면 기존 암호문 유지)" />
           </div>
           <div class="inline-row-2">
             <div class="inline-toolbar-left">
               <div class="env-pill-group">
-                ${['dev', 'staging', 'prod']
+                ${['message', 'memo', 'credential', 'document']
                   .map(
-                    (e) =>
-                      `<button type="button" class="env-pill ${secret.env === e ? 'active' : ''}" data-edit-env="${e}">${e}</button>`,
+                    (c) =>
+                      `<button type="button" class="env-pill ${item.category === c ? 'active' : ''}" data-edit-cat="${c}">${CAT_LABELS[c]}</button>`,
                   )
                   .join('')}
               </div>
-              <input name="project" class="inline-mini-input" value="${escapeHtml(secret.project)}" required />
+              <input name="note" class="inline-mini-input" value="${escapeHtml(item.note)}" placeholder="설명 메모" />
             </div>
             <div class="inline-toolbar-right">
               <button type="submit" class="icon-btn accent" title="저장 (Enter)">
@@ -288,64 +371,106 @@ function renderSecrets() {
           </div>
         </form>
       `;
-      let editEnv = secret.env;
+      let editCat = item.category;
       const form = card.querySelector('form');
       form.addEventListener('click', (e) => {
-        const eb = e.target.closest('[data-edit-env]');
+        const eb = e.target.closest('[data-edit-cat]');
         if (eb) {
-          editEnv = eb.dataset.editEnv;
-          form.querySelectorAll('[data-edit-env]').forEach((b) =>
+          editCat = eb.dataset.editCat;
+          form.querySelectorAll('[data-edit-cat]').forEach((b) =>
             b.classList.toggle('active', b === eb),
           );
         }
         if (e.target.closest('[data-cancel-edit]')) {
           state.editingId = null;
-          renderSecrets();
+          renderItems();
         }
       });
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
           const fd = new FormData(form);
-          await api(`/api/secrets/${secret.id}`, {
+          await api(`/api/items/${item.id}`, {
             method: 'PUT',
             body: JSON.stringify({
-              name: fd.get('name'),
-              project: fd.get('project'),
-              env: editEnv,
-              value: fd.get('value') || undefined,
+              title: fd.get('title'),
+              note: fd.get('note'),
+              category: editCat,
+              content: fd.get('content') || undefined,
             }),
           });
           state.editingId = null;
-          state.decryptedMap.delete(secret.id);
-          await loadSecrets();
-          showToast(`${secret.name} 업데이트됨`);
+          state.decryptedMap.delete(item.id);
+          await loadVault();
+          showToast('항목 업데이트됨');
         } catch (err) {
           showToast(`수정 실패: ${err.message}`);
         }
       });
-      els.secretsList.appendChild(card);
+      els.itemsList.appendChild(card);
       continue;
     }
+
+    let headSummary = '';
+    if (latestClaimed?.claimedBy) {
+      headSummary = `<span class="share-pill claimed">수령됨 · ${escapeHtml(latestClaimed.claimedBy.username)}</span>`;
+    } else if (pendingCount > 0) {
+      headSummary = `<span class="share-pill pending">키 대기 ${pendingCount}</span>`;
+    }
+
+    const shareHistoryHtml =
+      itemShares.length > 0
+        ? `<div class="card-share-history">
+            ${itemShares
+              .slice(0, 3)
+              .map((sh) => {
+                const st = SHARE_STATUS_LABELS[sh.status] || sh.status;
+                const who =
+                  sh.status === 'claimed' && sh.claimedBy
+                    ? `${escapeHtml(sh.claimedBy.username)} (${formatDateTime(sh.claimedAt)})`
+                    : formatDateTime(sh.createdAt);
+                const revokeAction =
+                  sh.status === 'pending'
+                    ? `<button type="button" class="mini-revoke-btn" data-action="revoke-share" data-share-id="${escapeHtml(sh.id)}">폐기</button>`
+                    : '';
+                return `<div class="share-hist-line">
+                  <span class="mono-val muted">${escapeHtml(sh.keyHint)}</span>
+                  <span class="share-pill ${escapeHtml(sh.status)}">${st}</span>
+                  <span class="share-who">${who}</span>
+                  ${revokeAction}
+                </div>`;
+              })
+              .join('')}
+          </div>`
+        : '';
 
     card.innerHTML = `
       <div class="card-head">
         <div class="card-title-group">
-          <span class="env-dot ${escapeHtml(secret.env)}"></span>
-          <span class="card-name">${escapeHtml(secret.name)}</span>
-          <span class="card-sub-inline">${escapeHtml(secret.project)}</span>
+          <span class="env-dot ${escapeHtml(item.category)}"></span>
+          <span class="card-name">${escapeHtml(item.title)}</span>
+          ${item.note ? `<span class="card-sub-inline">${escapeHtml(item.note)}</span>` : ''}
         </div>
-        <span class="card-sub-inline">v${secret.version}</span>
+        <div class="card-head-right">
+          ${headSummary}
+          <span class="card-sub-inline">v${item.version}</span>
+        </div>
       </div>
       <div class="card-details">
         <div class="card-meta-row">
           <div class="meta-items">
-            <span>${escapeHtml(secret.env)}</span>
-            <span>KEK v${secret.crypto.kekVersion}</span>
-            <span class="${secret.expired ? 'meta-warn' : ''}">${secret.expired ? '만료됨' : formatShortDate(secret.expiresAt)}</span>
+            <span>${CAT_LABELS[item.category] || item.category}</span>
+            <span>KEK v${item.crypto.kekVersion}</span>
+            <span class="${item.expired ? 'meta-warn' : ''}">${item.expired ? '만료됨' : formatShortDate(item.expiresAt)}</span>
           </div>
           <div class="card-actions">
-            <button type="button" class="icon-btn accent" data-action="decrypt" title="${decryptedVal ? '평문 숨기기' : '복호화'}">
+            <button type="button" class="icon-btn accent" data-action="share" title="일회성 공유 키 발급">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="22" y1="2" x2="11" y2="13"/>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+              </svg>
+            </button>
+            <button type="button" class="icon-btn" data-action="decrypt" title="${decryptedVal ? '평문 숨기기' : '복호화 열람'}">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 ${
                   decryptedVal
@@ -369,6 +494,24 @@ function renderSecrets() {
           </div>
         </div>
         ${
+          issuedKey
+            ? `<div class="share-key-bar">
+                <div class="share-key-info">
+                  <span class="share-key-label">일회성 공유 키 (1회만 표시 · SecretDrop에서 입력)</span>
+                  <code class="selectable share-key-code">${escapeHtml(issuedKey.shareKey)}</code>
+                </div>
+                <div class="share-key-btns">
+                  <button type="button" class="icon-btn accent" data-action="copy-share" title="공유 키 복사">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  </button>
+                  <button type="button" class="icon-btn" data-action="dismiss-share" title="닫기">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  </button>
+                </div>
+              </div>`
+            : ''
+        }
+        ${
           decryptedVal
             ? `<div class="decrypted-bar">
                 <code class="selectable">${escapeHtml(decryptedVal)}</code>
@@ -378,18 +521,19 @@ function renderSecrets() {
               </div>`
             : ''
         }
+        ${shareHistoryHtml}
       </div>
     `;
 
-    // 0.6s (600ms) Hover Progressive Disclosure
+    // 0.6s Hover Progressive Disclosure
     let hoverTimer = null;
     card.addEventListener('mouseenter', () => {
-      if (state.decryptedMap.has(secret.id)) return;
+      if (state.decryptedMap.has(item.id) || state.issuedKeyMap.has(item.id)) return;
       hoverTimer = setTimeout(() => card.classList.add('expanded'), 600);
     });
     card.addEventListener('mouseleave', () => {
       clearTimeout(hoverTimer);
-      if (!state.decryptedMap.has(secret.id)) {
+      if (!state.decryptedMap.has(item.id) && !state.issuedKeyMap.has(item.id)) {
         card.classList.remove('expanded');
       }
     });
@@ -399,48 +543,81 @@ function renderSecrets() {
       if (!btn) return;
       const action = btn.dataset.action;
 
-      if (action === 'decrypt') {
-        if (state.decryptedMap.has(secret.id)) {
-          state.decryptedMap.delete(secret.id);
-          renderSecrets();
+      if (action === 'share') {
+        try {
+          const res = await api(`/api/items/${item.id}/share`, {
+            method: 'POST',
+            body: JSON.stringify({ expiresInMinutes: 60 }),
+          });
+          state.issuedKeyMap.set(item.id, {
+            shareKey: res.shareKey,
+            shareId: res.share.id,
+          });
+          await loadVault();
+          showToast('일회성 공유 키 발급됨 (1회 열람 후 소진)');
+        } catch (err) {
+          showToast(`발급 실패: ${err.message}`);
+        }
+      } else if (action === 'copy-share') {
+        const key = state.issuedKeyMap.get(item.id)?.shareKey || '';
+        await navigator.clipboard?.writeText(key);
+        showToast('공유 키가 클립보드에 복사됨');
+      } else if (action === 'dismiss-share') {
+        state.issuedKeyMap.delete(item.id);
+        renderItems();
+      } else if (action === 'revoke-share') {
+        try {
+          await api(`/api/shares/${btn.dataset.shareId}/revoke`, { method: 'POST' });
+          await loadVault();
+          showToast('공유 키 폐기됨');
+        } catch (err) {
+          showToast(`폐기 실패: ${err.message}`);
+        }
+      } else if (action === 'decrypt') {
+        if (state.decryptedMap.has(item.id)) {
+          state.decryptedMap.delete(item.id);
+          renderItems();
           return;
         }
         try {
-          const data = await api(`/api/secrets/${secret.id}/decrypt`, { method: 'POST' });
-          state.decryptedMap.set(secret.id, data.plaintext);
-          renderSecrets();
-          showToast(`${secret.name} 복호화됨`);
+          const data = await api(`/api/items/${item.id}/decrypt`, { method: 'POST' });
+          state.decryptedMap.set(item.id, data.plaintext);
+          renderItems();
+          showToast(`"${item.title}" 복호화됨`);
         } catch (err) {
           showToast(`복호화 실패: ${err.message}`);
         }
       } else if (action === 'copy') {
-        await navigator.clipboard?.writeText(state.decryptedMap.get(secret.id) || '');
+        await navigator.clipboard?.writeText(state.decryptedMap.get(item.id) || '');
         showToast('클립보드에 복사됨');
       } else if (action === 'edit') {
-        state.editingId = secret.id;
-        renderSecrets();
+        state.editingId = item.id;
+        renderItems();
       } else if (action === 'delete') {
         try {
-          await api(`/api/secrets/${secret.id}`, { method: 'DELETE' });
-          state.decryptedMap.delete(secret.id);
-          await loadSecrets();
-          showToast(`${secret.name} 삭제됨`);
+          await api(`/api/items/${item.id}`, { method: 'DELETE' });
+          state.decryptedMap.delete(item.id);
+          state.issuedKeyMap.delete(item.id);
+          await loadVault();
+          showToast(`"${item.title}" 삭제됨`);
         } catch (err) {
           showToast(`삭제 실패: ${err.message}`);
         }
       }
     });
 
-    els.secretsList.appendChild(card);
+    els.itemsList.appendChild(card);
   }
 }
 
-async function loadSecrets() {
-  const data = await api('/api/secrets');
-  state.kekVersion = data.kekVersion;
-  state.secrets = data.secrets;
-  els.kekVersionBadge.textContent = `v${data.kekVersion}`;
-  renderSecrets();
+async function loadVault() {
+  const [itemsData, sharesData] = await Promise.all([api('/api/items'), api('/api/shares')]);
+  state.kekVersion = itemsData.kekVersion;
+  state.items = itemsData.items;
+  state.shares = sharesData.shares;
+  els.kekVersionBadge.textContent = `v${itemsData.kekVersion}`;
+  renderSharesAudit();
+  renderItems();
 }
 
 async function init() {
@@ -455,7 +632,7 @@ async function init() {
     els.oidcIdp.textContent = idpLabel;
     els.oidcSub.textContent = me.user.sub;
     els.oidcClaimsPre.textContent = JSON.stringify(me.claims || me.user, null, 2);
-    await loadSecrets();
+    await loadVault();
   } catch (err) {
     showToast(`초기화 오류: ${err.message}`);
   }
